@@ -270,6 +270,20 @@ export async function ensureSchema(): Promise<void> {
       ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS leech_count INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS mediainfo TEXT;
       ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS torrent_info_hash TEXT;
+      ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS torrent_file_count INTEGER;  -- 种子内文件数
+      ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS torrent_files JSONB;  -- 种子内文件列表 [{path,size}]
+
+      -- 资源打赏：打赏方扣魔力，作者加魔力，记录明细
+      CREATE TABLE IF NOT EXISTS public.post_tips (
+        id          BIGSERIAL PRIMARY KEY,
+        post_id     UUID NOT NULL REFERENCES public.posts(id) ON DELETE CASCADE,
+        from_email  TEXT NOT NULL,
+        to_email    TEXT NOT NULL,
+        amount      INTEGER NOT NULL,
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS post_tips_post_idx ON public.post_tips (post_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS post_tips_from_idx ON public.post_tips (from_email, created_at DESC);
       ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS torrent_data TEXT;  -- .torrent 原始文件 base64
       -- forum 帖共用 posts 表，用 post_type 区分
       ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS favorite_count INTEGER NOT NULL DEFAULT 0;

@@ -77,7 +77,6 @@ export default function ReportButton({ postId }: Props) {
             ) : (
               <>
                 <h3 className="text-base font-semibold text-slate-900">举报此内容</h3>
-                <p className="mt-1 text-xs text-slate-500">请描述举报原因，我们会尽快处理</p>
 
                 <textarea
                   value={reason}

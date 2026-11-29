@@ -14,8 +14,6 @@ const ImagePickerDropdown = dynamic(() => import("@/components/image-picker-drop
   ssr: false,
 });
 
-type EditMode = "text" | "bbcode";
-
 const PREVIEW_CLASS =
   "prose prose-slate max-w-none break-words " +
   "prose-headings:font-bold prose-headings:tracking-tight " +
@@ -24,19 +22,6 @@ const PREVIEW_CLASS =
   "prose-code:rounded prose-code:bg-slate-100 prose-code:px-1.5 prose-code:py-0.5 " +
   "prose-code:before:content-none prose-code:after:content-none " +
   "prose-img:rounded-xl prose-img:border prose-img:border-slate-200";
-
-/** 普通文本模式：全部当纯文本，只转义并保留换行 */
-function toPlainHtml(src: string): string {
-  return src
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\n/g, "<br />");
-}
-
-function toHtml(src: string, mode: EditMode): string {
-  return mode === "bbcode" ? renderBBCode(src) : toPlainHtml(src);
-}
 
 export default function Editor({
   content,
@@ -77,10 +62,8 @@ export default function Editor({
   const localizedPlaceholder =
     locale !== DEFAULT_LOCALE && translatedPlaceholder ? translatedPlaceholder : placeholder;
 
-  // 输入区始终是纯文本，普通文本模式下不解析任何语法
+  // 输入区始终是纯文本源码，保存时按 BBCode 渲染成 HTML 交给上层
   const [source, setSource] = useState(content);
-  // 默认 BBCode 模式，可切换回普通文本
-  const [mode, setMode] = useState<EditMode>("bbcode");
   const [toolbarOpen, setToolbarOpen] = useState(false);
   const [imagePickerOpen, setImagePickerOpen] = useState(false);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
@@ -117,24 +100,13 @@ export default function Editor({
     };
   }, [imagePickerOpen, emojiPickerOpen, linkPickerOpen]);
 
-  /** 更新源码，同时按当前模式向上层输出 HTML，保证现有存储 / 展示逻辑不变 */
+  /** 更新源码，同时把 BBCode 渲染结果作为 HTML 传给上层 */
   const update = useCallback(
     (next: string) => {
       setSource(next);
-      onChange(toHtml(next, mode));
+      onChange(renderBBCode(next));
     },
-    [onChange, mode],
-  );
-
-  /** 切换模式时用同一份内容重新输出一次 */
-  const switchMode = useCallback(
-    (next: EditMode) => {
-      setMode(next);
-      // 回到普通文本时收起预览
-      if (next === "text") setPreviewOpen(false);
-      onChange(toHtml(source, next));
-    },
-    [source, onChange],
+    [onChange],
   );
 
   /** 在光标处插入片段；有选中内容时用 before/after 包住（wrapSelection=false 则直接替换选中） */
@@ -163,7 +135,7 @@ export default function Editor({
       if (!inserted) {
         const next = source.slice(0, start) + text + source.slice(end);
         setSource(next);
-        onChange(toHtml(next, mode));
+        onChange(renderBBCode(next));
       }
 
       requestAnimationFrame(() => {
@@ -171,7 +143,7 @@ export default function Editor({
         textarea.setSelectionRange(caret, caret);
       });
     },
-    [source, onChange, mode],
+    [source, onChange],
   );
 
   const wrap = useCallback((tag: string) => insert(`[${tag}]`, `[/${tag}]`), [insert]);
@@ -199,8 +171,7 @@ export default function Editor({
 
         {showToolbar && (
           <div className="flex flex-wrap items-center gap-1 rounded-t-2xl border-b border-slate-100 bg-slate-50/70 px-2 py-2">
-            {mode === "bbcode" && (
-              <>
+            <>
                 <ToolbarButton onClick={() => wrap("quote")} label="引用">
                   <IconQuote />
                 </ToolbarButton>
@@ -280,18 +251,9 @@ export default function Editor({
                 >
                   <IconEye />
                 </ToolbarButton>
-              </>
-            )}
+            </>
 
             <div className="ml-auto flex items-center gap-1">
-              {/* 普通文本 / BBCode 模式切换 */}
-              <ToolbarButton
-                onClick={() => switchMode(mode === "bbcode" ? "text" : "bbcode")}
-                active={mode === "bbcode"}
-                label={mode === "bbcode" ? "切换到普通文本" : "切换到 BBCode"}
-              >
-                <IconCode />
-              </ToolbarButton>
               {collapsibleToolbar && (
                 <button
                   type="button"
@@ -316,11 +278,11 @@ export default function Editor({
           spellCheck={false}
           className={`w-full resize-none border-0 bg-transparent font-mono leading-relaxed text-slate-800 outline-none placeholder:font-sans placeholder:text-slate-400 ${
             compact ? "min-h-[140px] px-4 py-3 text-sm" : "min-h-[400px] px-5 py-4 text-sm"
-          } ${contentClassName ?? ""} ${mode === "bbcode" && previewOpen ? "hidden" : "block"}`}
+          } ${contentClassName ?? ""} ${previewOpen ? "hidden" : "block"}`}
         />
 
         {/* 预览直接替换输入区，保持同样高度避免布局跳动 */}
-        {mode === "bbcode" && previewOpen && (
+        {previewOpen && (
           <div
             className={`overflow-y-auto ${
               compact ? "min-h-[140px] px-4 py-3 text-sm" : "min-h-[400px] px-5 py-4 text-sm"
@@ -502,21 +464,6 @@ function IconEmoji() {
       />
       <circle cx="7.6" cy="8.2" r=".9" fill="currentColor" />
       <circle cx="12.4" cy="8.2" r=".9" fill="currentColor" />
-    </svg>
-  );
-}
-
-/** 模式切换图标：代码括号 </> */
-function IconCode() {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" className="size-4">
-      <path
-        d="M5.5 6.5 2 10l3.5 3.5M14.5 6.5 18 10l-3.5 3.5M11.5 4.5l-3 11"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
     </svg>
   );
 }

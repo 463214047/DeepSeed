@@ -19,8 +19,8 @@ import { ensureSchema, query } from "@/lib/db";
 
 export const runtime = "nodejs";
 
-// peer 掉线判定：15 分钟无 announce
-const PEER_TTL_SQL = "INTERVAL '15 minutes'";
+// peer 掉线判定：45 分钟无 announce（announce 周期 30 分钟，留一次余量）
+const PEER_TTL_SQL = "INTERVAL '45 minutes'";
 
 // tracker 可能在站点页面被访问前就先收到 announce，这里惰性确保表存在（每个实例只跑一次）
 let trackerSchemaReady = false;
@@ -247,7 +247,7 @@ export async function GET(req: NextRequest) {
   }
 
   // --- 构造响应 ---
-  const interval = 300; // 5 分钟
+  const interval = 1800; // 30 分钟
 
   const response: Record<string, Buffer> = {
     interval: bencodeInt(interval),

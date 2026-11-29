@@ -1,53 +1,83 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 /**
- * Popover 下拉面板 — 点击外部自动关闭
+ * Popover — 点击触发后弹出居中模态框（点击遮罩 / 关闭按钮 / Esc 关闭）
  */
 export default function Popover({
   trigger,
+  title,
   children,
 }: {
   trigger: React.ReactNode;
+  /** 弹层标题，缺省时使用 trigger 文本 */
+  title?: string;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
-    document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onEsc);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onEsc);
+      document.body.style.overflow = prevOverflow;
     };
   }, [open]);
 
   return (
-    <div className="relative" ref={ref}>
+    <>
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="select-none text-[11px] font-medium uppercase tracking-wider text-slate-400 hover:text-slate-600 transition-colors inline-flex items-center gap-1"
+        onClick={() => setOpen(true)}
+        className="select-none text-[11px] font-medium uppercase tracking-wider text-slate-400 hover:text-slate-600 transition-colors inline-flex items-center"
       >
         {trigger}
-        <span className={`text-[10px] transition-transform ${open ? "rotate-180" : ""}`}>▾</span>
       </button>
-      {open && (
-        <div className="absolute right-0 top-full z-10 mt-2 max-h-[480px] w-[480px] max-w-[80vw] overflow-auto rounded-xl border border-slate-200 bg-slate-950 p-4 shadow-xl">
-          {children}
-        </div>
-      )}
-    </div>
+      {open &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+            onClick={() => setOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="flex max-h-[85vh] w-full max-w-[680px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="relative flex items-center justify-center border-b border-slate-200 px-6 py-4">
+                <h3 className="text-base font-semibold text-slate-900">
+                  {title ?? trigger}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="关闭"
+                  className="absolute right-4 inline-flex size-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <svg viewBox="0 0 20 20" fill="none" className="size-4">
+                    <path
+                      d="M5 5l10 10M15 5L5 15"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }

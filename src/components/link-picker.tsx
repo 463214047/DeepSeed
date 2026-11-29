@@ -2,8 +2,12 @@
 
 import { useState } from "react";
 
-function isHttpUrl(value: string): boolean {
-  return /^https?:\/\/[^\s"'<>]+$/i.test(value);
+/** 允许省略协议：没写 http(s):// 时自动补 https://，再校验是否可用 */
+function normalizeUrl(value: string): string | null {
+  const raw = value.trim();
+  if (!raw) return null;
+  const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  return /^https?:\/\/[^\s"'<>]+$/i.test(withScheme) ? withScheme : null;
 }
 
 /**
@@ -25,9 +29,9 @@ export default function LinkPicker({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    const url = href.trim();
-    if (!isHttpUrl(url)) {
-      setError("请输入以 http:// 或 https:// 开头的链接");
+    const url = normalizeUrl(href);
+    if (!url) {
+      setError("请输入有效的链接");
       return;
     }
     onPick(url, label.trim());
@@ -49,7 +53,7 @@ export default function LinkPicker({
         className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-brand-400 focus:ring-4 focus:ring-brand-400/10"
       />
       <input
-        type="url"
+        type="text"
         inputMode="url"
         value={href}
         onChange={(e) => {

@@ -152,6 +152,55 @@ export function parseTorrentInfoHash(torrentBytes: Uint8Array | ArrayBuffer | Bu
   return createHash("sha1").update(infoEncoded).digest("hex");
 }
 
+/** 计算 torrent 内文件数（单文件种子算 1） */
+export function parseTorrentFileCount(torrentBytes: Uint8Array | ArrayBuffer | Buffer): number {
+  const buf = torrentBytes instanceof Uint8Array ? torrentBytes : new Uint8Array(torrentBytes);
+  const root = decodeBencode(buf) as {
+    info?: {
+      length?: number;
+      files?: unknown[];
+    };
+  };
+  if (!root.info) throw new Error("torrent missing info dict");
+  if (typeof root.info.length === "number") return 1;
+  if (Array.isArray(root.info.files)) return root.info.files.length;
+  return 0;
+}
+
+export type TorrentFileEntry = { path: string; size: number };
+
+/** 解析 torrent 内文件列表（相对路径 + 字节数） */
+export function parseTorrentFileList(
+  torrentBytes: Uint8Array | ArrayBuffer | Buffer,
+): TorrentFileEntry[] {
+  const buf = torrentBytes instanceof Uint8Array ? torrentBytes : new Uint8Array(torrentBytes);
+  const root = decodeBencode(buf) as {
+    info?: {
+      name?: unknown;
+      length?: number;
+      files?: { length?: number; path?: unknown[] }[];
+    };
+  };
+  if (!root.info) throw new Error("torrent missing info dict");
+  const rootName = typeof root.info.name === "string" ? root.info.name : "";
+
+  // 单文件种子
+  if (typeof root.info.length === "number") {
+    return [{ path: rootName || "未命名文件", size: root.info.length }];
+  }
+
+  if (Array.isArray(root.info.files)) {
+    return root.info.files.map((f) => {
+      const parts = Array.isArray(f.path) ? f.path.map((p) => String(p)) : [];
+      return {
+        path: [rootName, ...parts].filter(Boolean).join("/"),
+        size: typeof f.length === "number" ? f.length : 0,
+      };
+    });
+  }
+  return [];
+}
+
 /** 计算 torrent 总大小 */
 export function parseTorrentTotalSize(torrentBytes: Uint8Array | ArrayBuffer | Buffer): number {
   const buf = torrentBytes instanceof Uint8Array ? torrentBytes : new Uint8Array(torrentBytes);

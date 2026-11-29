@@ -12,6 +12,8 @@ type SortDir = "asc" | "desc";
 interface Props {
   posts: HomePost[];
   categoryMeta: Record<string, { label: string; tagBg: string; tagText: string }>;
+  /** 嵌入其他卡片时去掉自身边框与背景 */
+  embedded?: boolean;
 }
 
 function formatSize(bytes: number | null): { value: string; unit: string } {
@@ -41,7 +43,7 @@ function timeAgo(iso: string): string {
   return `${Math.floor(mo / 12)}年前`;
 }
 
-function PostsTable({ posts, categoryMeta }: Props) {
+function PostsTable({ posts, categoryMeta, embedded = false }: Props) {
   const [sortKey, setSortKey] = useState<SortKey>("created_at");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
 
@@ -82,6 +84,9 @@ function PostsTable({ posts, categoryMeta }: Props) {
     );
 
   if (sorted.length === 0) {
+    if (embedded) {
+      return <p className="py-8 text-center text-sm text-slate-400">暂无内容</p>;
+    }
     return (
       <div className="rounded-xl border border-dashed border-slate-200 bg-white p-12 text-center [[data-background=tohru]_&]:bg-transparent">
         <p className="text-sm text-slate-400">暂无内容</p>
@@ -91,7 +96,13 @@ function PostsTable({ posts, categoryMeta }: Props) {
 
   // 4 列：标题 | 做种↑ | 大小 | 发布时间
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm shadow-slate-900/[0.03] [[data-background=tohru]_&]:bg-transparent">
+    <div
+      className={
+        embedded
+          ? ""
+          : "overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm shadow-slate-900/[0.03] [[data-background=tohru]_&]:bg-transparent"
+      }
+    >
       <table className="w-full table-fixed border-collapse">
         <colgroup>
           <col className="w-auto" />
@@ -190,13 +201,18 @@ function PostsTable({ posts, categoryMeta }: Props) {
                     {/* 移动端 — 做种 / 大小 / 时间 */}
                     <div className="mt-1 flex items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 sm:hidden">
                       <span className="inline-flex items-center gap-1 tabular-nums">
-                        <span className="text-emerald-600">↑</span>
+                        <span className="text-slate-400">↑</span>
                         <span className="font-medium">{post.seed_count ?? 0}</span>
                       </span>
                       <span>
                         {(() => {
                           const s = formatSize(post.torrent_size);
-                          return `${s.value}${s.unit ? " " + s.unit : ""}`;
+                          return (
+                            <>
+                              {s.value}
+                              {s.unit && <span className="ml-0.5 text-emerald-600">{s.unit}</span>}
+                            </>
+                          );
                         })()}
                       </span>
                       <span>{timeAgo(post.created_at)}</span>
@@ -204,7 +220,7 @@ function PostsTable({ posts, categoryMeta }: Props) {
                   </Link>
                 </td>
                 <td className="hidden px-2 py-3 text-center sm:table-cell">
-                  <span className="text-[13px] text-emerald-600 tabular-nums font-medium">
+                  <span className="text-[13px] text-slate-600 tabular-nums font-medium">
                     {post.seed_count ?? 0}
                   </span>
                 </td>
@@ -214,7 +230,7 @@ function PostsTable({ posts, categoryMeta }: Props) {
                     return (
                       <span className="text-[13px] tabular-nums">
                         <span className="text-slate-600">{s.value}</span>
-                        {s.unit && <span className="ml-0.5 text-slate-400">{s.unit}</span>}
+                        {s.unit && <span className="ml-0.5 text-emerald-600">{s.unit}</span>}
                       </span>
                     );
                   })()}
@@ -240,5 +256,7 @@ function postsShallowEqual(a: HomePost[], b: HomePost[]) {
 export default memo(
   PostsTable,
   (prev, next) =>
-    postsShallowEqual(prev.posts, next.posts) && prev.categoryMeta === next.categoryMeta,
+    postsShallowEqual(prev.posts, next.posts) &&
+    prev.categoryMeta === next.categoryMeta &&
+    prev.embedded === next.embedded,
 );

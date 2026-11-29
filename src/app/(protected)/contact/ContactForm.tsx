@@ -116,7 +116,7 @@ export default function ContactForm() {
           type="button"
           onClick={submit}
           disabled={submitting || !hasBody}
-          className="flex min-w-28 items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className={`flex min-w-28 items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-700 disabled:cursor-not-allowed ${submitting ? "" : "disabled:opacity-50"}`}
         >
           {submitting ? <Spinner /> : <Send className="size-4" strokeWidth={1.8} />}
           {submitting ? "发送中…" : "发送"}

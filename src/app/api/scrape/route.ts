@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
     `SELECT COUNT(*) FILTER (WHERE left_bytes = 0)::int AS complete,
             COUNT(*) FILTER (WHERE left_bytes > 0)::int AS incomplete
        FROM public.torrent_peers
-      WHERE info_hash = $1 AND last_seen > NOW() - INTERVAL '15 minutes'`,
+      WHERE info_hash = $1 AND last_seen > NOW() - INTERVAL '45 minutes'`,
     [infoHash],
   );
   const complete = statsRows[0]?.complete ?? 0;

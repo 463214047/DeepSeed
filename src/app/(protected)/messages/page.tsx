@@ -805,7 +805,7 @@ function InboxDetailDialog({
               type="button"
               onClick={handleReply}
               disabled={sending || !hasReply}
-              className="inline-flex min-w-28 items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className={`inline-flex min-w-28 items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-700 disabled:cursor-not-allowed ${sending ? "" : "disabled:opacity-50"}`}
             >
               {sending ? <Spinner /> : <Send className="size-4" strokeWidth={1.8} />}
               {sending ? "发送中…" : "回复"}

@@ -12,7 +12,12 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { query, ensureSchema } from "@/lib/db";
 import { extractTmdbRef, readCachedPosters, tmdbKey, type TmdbRef } from "@/lib/tmdb";
-import { parseTorrentTotalSize, parseTorrentInfoHash } from "@/lib/bencode";
+import {
+  parseTorrentTotalSize,
+  parseTorrentInfoHash,
+  parseTorrentFileCount,
+  parseTorrentFileList,
+} from "@/lib/bencode";
 import { validateExternalLinks, serializeExternalLinks } from "@/lib/external-links";
 
 let schemaEnsured = false;
@@ -181,6 +186,8 @@ export async function POST(req: Request) {
     }
 
     let torrentInfoHash: string | null = null;
+    let torrentFileCount: number | null = null;
+    let torrentFiles: string | null = null;
     if (torrentData) {
       try {
         const buf = Buffer.from(torrentData, "base64");
@@ -188,6 +195,8 @@ export async function POST(req: Request) {
         const total = parseTorrentTotalSize(u8);
         if (total !== null) torrentSize = Number(total);
         torrentInfoHash = parseTorrentInfoHash(u8);
+        torrentFileCount = parseTorrentFileCount(u8);
+        torrentFiles = JSON.stringify(parseTorrentFileList(u8));
       } catch {
         // 解析失败兜底
       }
@@ -205,9 +214,9 @@ export async function POST(req: Request) {
     const rows = await query<{ id: string; created_at: string }>(
       `INSERT INTO public.posts
          (author_email, author_name, anonymous, post_type, category, title, subtitle, content, mediainfo, external_link,
-          tags, cover_url, screenshot_urls, torrent_name, torrent_size, torrent_info_hash, torrent_data, is_adult)
+          tags, cover_url, screenshot_urls, torrent_name, torrent_size, torrent_info_hash, torrent_file_count, torrent_files, torrent_data, is_adult)
        VALUES
-         ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+         ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
        RETURNING id, created_at`,
       [
         email,
@@ -226,6 +235,8 @@ export async function POST(req: Request) {
         torrentName,
         torrentSize,
         torrentInfoHash,
+        torrentFileCount,
+        torrentFiles,
         torrentData,
         isAdult,
       ],

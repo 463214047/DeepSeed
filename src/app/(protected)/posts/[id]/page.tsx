@@ -1,5 +1,6 @@
 import Link from "next/link";
 import MediaGallery from "@/components/media-gallery";
+import PostsTable from "@/components/posts-table";
 import DownloadButton from "@/components/download-button";
 import { notFound, redirect } from "next/navigation";
 import { query, ensureSchema } from "@/lib/db";
@@ -12,10 +13,13 @@ import CommentsSection from "@/components/comments-section";
 import ReportButton from "@/components/report-button";
 import FavoriteButton from "@/components/favorite-button";
 import { parseMediaInfo, findValue } from "@/lib/mediainfo";
+import { parseTorrentFileList, type TorrentFileEntry } from "@/lib/bencode";
 import { extractTmdbRef, fetchTmdbInfo } from "@/lib/tmdb";
+import type { TmdbRef } from "@/lib/tmdb-link";
 import TmdbIntroCard from "@/components/tmdb-intro-card";
 import Popover from "@/components/popover";
 import PostTag from "@/components/post-tag";
+import RewardBox, { type TipItem } from "./RewardBox";
 
 /** 分类徽标配色（与列表页保持一致） */
 const CATEGORY_META: Record<string, { label: string; tagBg: string; tagText: string }> = {
@@ -40,6 +44,12 @@ type DetailPost = {
   screenshot_urls: string[] | null;
   torrent_name: string | null;
   torrent_size: number | null;
+  torrent_info_hash: string | null;
+  torrent_file_count: number | null;
+  torrent_files: TorrentFileEntry[] | null;
+  seed_count: number;
+  leech_count: number;
+  download_count: number;
   hot: boolean;
   view_count: number;
   like_count: number;
@@ -58,6 +68,25 @@ type DetailPost = {
 
 let schemaEnsured = false;
 
+/** 该帖最近的打赏记录 */
+async function loadTips(postId: string): Promise<TipItem[]> {
+  try {
+    return await query<TipItem>(
+      `SELECT t.id::text AS id,
+              COALESCE(NULLIF(u.name, ''), split_part(t.from_email, '@', 1)) AS name,
+              t.amount
+         FROM public.post_tips t
+         LEFT JOIN public.account_users u ON u.email = t.from_email
+        WHERE t.post_id = $1
+        ORDER BY t.created_at DESC
+        LIMIT 20`,
+      [postId],
+    );
+  } catch {
+    return [];
+  }
+}
+
 async function fetchPost(id: string): Promise<DetailPost | null> {
   try {
     if (!schemaEnsured) {
@@ -65,12 +94,14 @@ async function fetchPost(id: string): Promise<DetailPost | null> {
       schemaEnsured = true;
     }
 
-    const rows = await query<DetailPost>(
+    const rows = await query<DetailPost & { torrent_data_fallback: string | null }>(
       `SELECT id, post_type,
               category, title, subtitle, content, mediainfo, external_link,
               anonymous, author_email, author_name,
               tags, cover_url, screenshot_urls,
-              torrent_name, torrent_size,
+              torrent_name, torrent_size, torrent_info_hash, torrent_file_count, torrent_files,
+              seed_count, leech_count, download_count,
+              CASE WHEN torrent_file_count IS NULL OR torrent_files IS NULL THEN torrent_data ELSE NULL END AS torrent_data_fallback,
               hot, view_count, like_count, comment_count,
               created_at, updated_at
        FROM public.posts
@@ -80,6 +111,23 @@ async function fetchPost(id: string): Promise<DetailPost | null> {
 
     const row = rows[0];
     if (!row) return null;
+
+    // 历史帖子缺少文件信息：解析种子并回填，之后不再重复解析
+    if (row.torrent_data_fallback) {
+      try {
+        const buf = Buffer.from(row.torrent_data_fallback, "base64");
+        const files = parseTorrentFileList(buf);
+        row.torrent_file_count = files.length;
+        row.torrent_files = files;
+        query(
+          `UPDATE public.posts SET torrent_file_count = $2, torrent_files = $3::jsonb WHERE id = $1`,
+          [row.id, files.length, JSON.stringify(files)],
+        ).catch(() => undefined);
+      } catch {
+        // 解析失败保持空值
+      }
+    }
+    delete (row as { torrent_data_fallback?: string | null }).torrent_data_fallback;
 
     // 查作者 uid + 头像（单独查询，避免 JOIN 兼容问题）
     try {
@@ -114,6 +162,67 @@ async function fetchPost(id: string): Promise<DetailPost | null> {
   } catch (err) {
     console.error("[帖子详情] fetchPost 失败:", err);
     return null;
+  }
+}
+
+/** 字节数转可读体积 */
+function formatSize(bytes: number | null): string | null {
+  if (bytes == null || bytes <= 0) return null;
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  let n = bytes;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${n.toFixed(n >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+type OtherVersion = {
+  id: string;
+  category: string;
+  title: string;
+  subtitle: string | null;
+  tags: string[] | null;
+  hot: boolean;
+  torrent_size: number | null;
+  seed_count: number;
+  created_at: string;
+};
+
+/** 同一 TMDB 作品的其他发布版本 */
+async function loadOtherVersions(postId: string, ref: TmdbRef): Promise<OtherVersion[]> {
+  try {
+    const rows = await query<OtherVersion & { external_link: string | null }>(
+      `SELECT id, category, title, subtitle, tags, hot, torrent_size, seed_count, created_at, external_link
+         FROM public.posts
+        WHERE id <> $1
+          AND status = 'published'
+          AND post_type = 'torrent'
+          AND external_link ILIKE '%themoviedb.org/%'
+        ORDER BY created_at DESC
+        LIMIT 80`,
+      [postId],
+    );
+    return rows
+      .filter((r) => {
+        const other = extractTmdbRef(r.external_link);
+        return other?.mediaType === ref.mediaType && other.id === ref.id;
+      })
+      .slice(0, 10)
+      .map((r) => ({
+        id: r.id,
+        category: r.category,
+        title: r.title,
+        subtitle: r.subtitle,
+        tags: r.tags,
+        hot: r.hot,
+        torrent_size: r.torrent_size,
+        seed_count: r.seed_count,
+        created_at: r.created_at,
+      }));
+  } catch {
+    return [];
   }
 }
 
@@ -280,6 +389,11 @@ export default async function PostDetailPage({ params }: { params: Promise<{ id:
   const tmdbRef = extractTmdbRef(post.external_link, post.content, post.subtitle);
   const tmdb = tmdbRef ? await fetchTmdbInfo(tmdbRef) : null;
 
+  // 打赏：最近答谢
+  const tips = await loadTips(post.id);
+  // 其他版本 — 同一 TMDB 作品的其他分集/压制版本
+  const otherVersions = tmdbRef ? await loadOtherVersions(post.id, tmdbRef) : [];
+
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
       {/* 主卡 */}
@@ -406,30 +520,12 @@ export default async function PostDetailPage({ params }: { params: Promise<{ id:
               )}
               {/* 操作按钮（统一样式，放在行尾） */}
               <span className="ml-auto flex items-center gap-1.5">
-                {torrentHref ? (
+                {torrentHref && (
                   <DownloadButton
                     torrentName={post.torrent_name || "download.torrent"}
                     href={torrentHref}
                   />
-                ) : post.torrent_name ? (
-                  // 未登录 — 显示下载按钮但指向登录
-                  <Link
-                    href="/login"
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-500 transition hover:border-slate-400 hover:text-slate-700"
-                    title="登录后下载"
-                  >
-                    <svg viewBox="0 0 20 20" fill="none" className="size-3.5">
-                      <path
-                        d="M10 3v10m0 0-3.5-3.5M10 13l3.5-3.5M4 15.5h12"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                    登录下载
-                  </Link>
-                ) : null}
+                )}
                 <FavoriteButton postId={post.id} />
                 {isAuthor && (
                   <Link
@@ -549,8 +645,8 @@ export default async function PostDetailPage({ params }: { params: Promise<{ id:
                   </span>
                   <span className="text-sm font-semibold text-slate-800">MediaInfo</span>
                 </div>
-                <Popover trigger="完整原始输出">
-                  <pre className="font-mono text-[11px] leading-relaxed text-slate-300 whitespace-pre-wrap break-words">
+                <Popover trigger="完整原始输出" title="完整 MediaInfo">
+                  <pre className="whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.7] text-slate-700">
                     {mi.raw}
                   </pre>
                 </Popover>
@@ -614,10 +710,124 @@ export default async function PostDetailPage({ params }: { params: Promise<{ id:
           );
         })()}
 
+      {/* 种子档案 — 表头展示体积/做种/下载/完成，右侧展开文件列表 */}
+      {(post.torrent_name || post.torrent_info_hash) && (
+        <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm shadow-slate-900/[0.03] [[data-background=tohru]_&]:bg-transparent">
+          <details className="group">
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-5 gap-y-1 bg-slate-50/70 px-5 py-3 transition hover:bg-slate-50 group-open:border-b group-open:border-slate-200 [&::-webkit-details-marker]:hidden">
+              <span className="inline-flex size-6 items-center justify-center rounded-md bg-slate-700 text-white text-[10px] font-bold">
+                T
+              </span>
+              <span className="text-sm font-semibold text-slate-800">种子档案</span>
+              <span className="flex flex-1 flex-col items-center gap-0.5 text-center text-[13px] leading-tight text-slate-500">
+                <span className="whitespace-nowrap">
+                  体积{" "}
+                  <span className="font-semibold tabular-nums text-slate-800">
+                    {formatSize(post.torrent_size) ?? "—"}
+                  </span>
+                </span>
+                <span className="whitespace-nowrap">
+                  做种{" "}
+                  <span className="font-semibold tabular-nums text-slate-800">{post.seed_count ?? 0}</span>
+                  <span className="text-slate-300">/</span>下载{" "}
+                  <span className="font-semibold tabular-nums text-slate-800">{post.leech_count ?? 0}</span>
+                  <span className="text-slate-300">/</span>完成{" "}
+                  <span className="font-semibold tabular-nums text-slate-800">
+                    {post.download_count ?? 0}
+                  </span>
+                </span>
+              </span>
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                className="size-4 shrink-0 text-slate-400 transition group-open:rotate-180"
+              >
+                <path
+                  d="M5 8l5 5 5-5"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </summary>
+
+            {post.torrent_files && post.torrent_files.length > 0 ? (
+              <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+                {post.torrent_files.map((f) => (
+                  <li key={f.path} className="flex items-start gap-3 px-5 py-1.5 text-[13px] leading-6">
+                    <span
+                      className="min-w-0 flex-1 break-all font-mono text-slate-700"
+                      data-no-translate
+                    >
+                      {f.path}
+                    </span>
+                    <span className="shrink-0 tabular-nums text-slate-500">
+                      {formatSize(f.size) ?? "—"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="px-5 py-6 text-center text-sm text-slate-400">暂无文件信息</p>
+            )}
+          </details>
+        </div>
+      )}
+
       {/* 媒体区：封面 + 截图（独立卡片）*/}
       {post.screenshot_urls && post.screenshot_urls.length > 0 && (
         <MediaGallery coverUrl={null} screenshotUrls={post.screenshot_urls} title={post.title} />
       )}
+
+      {/* 其他版本 — 同一 TMDB 作品的其他发布，默认收起；没有也保留入口 */}
+      {tmdbRef && (
+        <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm shadow-slate-900/[0.03] [[data-background=tohru]_&]:bg-transparent">
+          {otherVersions.length > 0 ? (
+            <details className="group">
+              <summary className="flex cursor-pointer list-none items-center gap-2 bg-slate-50/70 px-5 py-3 transition hover:bg-slate-50 group-open:border-b group-open:border-slate-200 [&::-webkit-details-marker]:hidden">
+                <span className="inline-flex size-6 items-center justify-center rounded-md bg-brand-600 text-white text-[10px] font-bold">
+                  V
+                </span>
+                <span className="text-sm font-semibold text-slate-800">其他版本</span>
+                <span className="text-xs text-slate-400">{otherVersions.length}</span>
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  className="ml-auto size-4 text-slate-400 transition group-open:rotate-180"
+                >
+                  <path
+                    d="M5 8l5 5 5-5"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </summary>
+              <div className="p-3">
+                <PostsTable posts={otherVersions} categoryMeta={CATEGORY_META} embedded />
+              </div>
+            </details>
+          ) : (
+            <div className="flex items-center gap-2 bg-slate-50/70 px-5 py-3">
+              <span className="inline-flex size-6 items-center justify-center rounded-md bg-brand-600 text-white text-[10px] font-bold">
+                V
+              </span>
+              <span className="text-sm font-semibold text-slate-800">其他版本</span>
+              <Link
+                href="/upload"
+                className="ml-auto rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-brand-700"
+              >
+                去发布
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 打赏 — 消耗魔力值答谢作者 */}
+      <RewardBox postId={post.id} isOwnPost={isAuthor} tips={tips} />
 
       {/* 评论区 */}
       <CommentsSection postId={post.id} />

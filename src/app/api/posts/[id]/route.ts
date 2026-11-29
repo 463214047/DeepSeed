@@ -9,7 +9,12 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { query, ensureSchema, withTransaction } from "@/lib/db";
-import { parseTorrentTotalSize, parseTorrentInfoHash } from "@/lib/bencode";
+import {
+  parseTorrentTotalSize,
+  parseTorrentInfoHash,
+  parseTorrentFileCount,
+  parseTorrentFileList,
+} from "@/lib/bencode";
 import { validateExternalLinks, serializeExternalLinks } from "@/lib/external-links";
 
 let schemaEnsured = false;
@@ -131,6 +136,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     // torrent_size：后端权威解析 base64 torrent 数据覆盖前端值
     let torrentSize: number | undefined = torrent?.size;
     let torrentInfoHash: string | null | undefined;
+    let torrentFileCount: number | undefined;
+    let torrentFiles: string | undefined;
     let torrentDataUpdate: string | null | undefined;
     const torrentData = torrent?.data;
     if (typeof torrentData === "string" && torrentData.length > 0) {
@@ -140,6 +147,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         const total = parseTorrentTotalSize(u8);
         if (total !== null) torrentSize = Number(total);
         torrentInfoHash = parseTorrentInfoHash(u8);
+        torrentFileCount = parseTorrentFileCount(u8);
+        torrentFiles = JSON.stringify(parseTorrentFileList(u8));
         torrentDataUpdate = torrentData;
       } catch {
         /* 兜底 */
@@ -169,6 +178,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
     setIfPresent("torrent_size", torrentSize);
     if (torrentInfoHash !== undefined) setIfPresent("torrent_info_hash", torrentInfoHash);
+    if (torrentFileCount !== undefined) setIfPresent("torrent_file_count", torrentFileCount);
+    if (torrentFiles !== undefined) setIfPresent("torrent_files", torrentFiles);
     if (torrentDataUpdate !== undefined) setIfPresent("torrent_data", torrentDataUpdate);
     setIfPresent("anonymous", anonymous);
     setIfPresent("is_adult", is_adult);
