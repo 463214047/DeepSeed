@@ -31,6 +31,10 @@ export interface TmdbInfo extends TmdbRef {
   posterUrl: string | null;
   /** 导演（电影）/ 主创（剧集），最多 2 位 */
   credits: string[];
+  /** 制作公司，最多 3 个 */
+  studios: string[];
+  /** 出品国家/地区（中文名），最多 3 个 */
+  countries: string[];
   /** 规范化后的 TMDB 页面链接 */
   url: string;
 }
@@ -54,6 +58,9 @@ interface TmdbApiResponse {
   poster_path?: string | null;
   created_by?: { name?: string }[];
   credits?: { crew?: { job?: string; name?: string }[] };
+  production_companies?: { name?: string }[];
+  production_countries?: { iso_3166_1?: string; name?: string }[];
+  origin_country?: string[];
 }
 
 /** 本地缓存有效期（毫秒）；过期后尝试刷新，刷新失败仍回退旧数据 */
@@ -101,6 +108,50 @@ async function writeCache(info: TmdbInfo): Promise<void> {
   }
 }
 
+/** 常用出品国家/地区的中文名（TMDB 只返回 ISO 代码） */
+const COUNTRY_NAMES: Record<string, string> = {
+  CN: "中国",
+  HK: "中国香港",
+  TW: "中国台湾",
+  JP: "日本",
+  KR: "韩国",
+  US: "美国",
+  GB: "英国",
+  FR: "法国",
+  DE: "德国",
+  IT: "意大利",
+  ES: "西班牙",
+  CA: "加拿大",
+  AU: "澳大利亚",
+  NZ: "新西兰",
+  IN: "印度",
+  TH: "泰国",
+  SG: "新加坡",
+  RU: "俄罗斯",
+  SE: "瑞典",
+  DK: "丹麦",
+  NO: "挪威",
+  NL: "荷兰",
+  BE: "比利时",
+  CH: "瑞士",
+  AT: "奥地利",
+  PL: "波兰",
+  BR: "巴西",
+  MX: "墨西哥",
+  AR: "阿根廷",
+  IE: "爱尔兰",
+  TR: "土耳其",
+  IL: "以色列",
+  IR: "伊朗",
+  ZA: "南非",
+};
+
+function countryName(code: string | undefined): string | null {
+  if (!code) return null;
+  const upper = code.toUpperCase();
+  return COUNTRY_NAMES[upper] ?? upper;
+}
+
 function toTmdbInfo(ref: TmdbRef, d: TmdbApiResponse): TmdbInfo {
   const isTv = ref.mediaType === "tv";
 
@@ -131,6 +182,19 @@ function toTmdbInfo(ref: TmdbRef, d: TmdbApiResponse): TmdbInfo {
     ? (d.created_by ?? []).map((c) => c.name ?? "")
     : (d.credits?.crew ?? []).filter((c) => c.job === "Director").map((c) => c.name ?? "");
 
+  const studios = [
+    ...new Set(
+      (d.production_companies ?? []).map((c) => c.name?.trim() ?? "").filter(Boolean),
+    ),
+  ].slice(0, 3);
+
+  const rawCountries = isTv
+    ? (d.origin_country ?? [])
+    : (d.production_countries ?? []).map((c) => c.iso_3166_1 ?? "");
+  const countries = [
+    ...new Set(rawCountries.map(countryName).filter((c): c is string => Boolean(c))),
+  ].slice(0, 3);
+
   return {
     ...ref,
     title: title.trim(),
@@ -143,6 +207,8 @@ function toTmdbInfo(ref: TmdbRef, d: TmdbApiResponse): TmdbInfo {
     overview: d.overview?.trim() || null,
     posterUrl: d.poster_path ? `https://image.tmdb.org/t/p/w342${d.poster_path}` : null,
     credits: [...new Set(credits)].filter(Boolean).slice(0, 2),
+    studios,
+    countries,
     url: `https://www.themoviedb.org/${ref.mediaType}/${ref.id}`,
   };
 }
@@ -181,7 +247,10 @@ async function fetchFromTmdb(ref: TmdbRef): Promise<TmdbInfo | null> {
  */
 export async function fetchTmdbInfo(ref: TmdbRef): Promise<TmdbInfo | null> {
   const cached = await readCache(ref);
-  if (cached?.fresh) return cached.data;
+  // 旧缓存可能缺少制作组/国家字段，视为过期以便补全
+  const hasMeta =
+    Array.isArray(cached?.data.studios) && Array.isArray(cached?.data.countries);
+  if (cached?.fresh && hasMeta) return cached.data;
 
   const info = await fetchFromTmdb(ref);
   if (info) {
@@ -228,4 +297,69 @@ export async function readCachedPosters(refs: TmdbRef[]): Promise<Map<string, st
     console.warn("[TMDB] 批量读海报失败:", err instanceof Error ? err.message : err);
   }
   return posters;
+}
+
+export type TmdbFilterMeta = { studios: string[]; countries: string[] };
+
+/**
+ * 批量读取已缓存的制作组 / 出品国家（只读缓存，不发网络请求）
+ * 返回 Map，key 见 tmdbKey()
+ */
+export async function readCachedMeta(refs: TmdbRef[]): Promise<Map<string, TmdbFilterMeta>> {
+  const meta = new Map<string, TmdbFilterMeta>();
+  if (refs.length === 0) return meta;
+
+  const unique = new Map<string, TmdbRef>();
+  for (const ref of refs) unique.set(tmdbKey(ref), ref);
+  const list = [...unique.values()];
+
+  try {
+    await ensureOnce();
+    const params: unknown[] = [];
+    const tuples = list.map((ref, i) => {
+      params.push(ref.mediaType, ref.id);
+      return `($${i * 2 + 1}, $${i * 2 + 2})`;
+    });
+    const rows = await query<{
+      media_type: string;
+      tmdb_id: string;
+      studios: unknown;
+      countries: unknown;
+    }>(
+      `SELECT media_type, tmdb_id::text AS tmdb_id,
+              data->'studios' AS studios, data->'countries' AS countries
+         FROM public.tmdb_cache
+        WHERE (media_type, tmdb_id) IN (${tuples.join(", ")})`,
+      params,
+    );
+    for (const row of rows) {
+      const studios = Array.isArray(row.studios) ? (row.studios as string[]) : [];
+      const countries = Array.isArray(row.countries) ? (row.countries as string[]) : [];
+      // 旧缓存没有新字段时跳过，交给后台补全
+      if (studios.length === 0 && countries.length === 0) continue;
+      meta.set(`${row.media_type}:${row.tmdb_id}`, { studios, countries });
+    }
+  } catch (err) {
+    console.warn("[TMDB] 批量读制作组/国家失败:", err instanceof Error ? err.message : err);
+  }
+  return meta;
+}
+
+/** 进行中的后台补全任务，避免同一作品重复拉取 */
+const warming = new Set<string>();
+
+/**
+ * 后台补全缺失的制作组/国家缓存（不阻塞页面渲染）
+ * 未配置 TMDB_API_KEY 时直接跳过
+ */
+export function warmCachedMeta(refs: TmdbRef[]): void {
+  if (!process.env.TMDB_API_KEY || refs.length === 0) return;
+  for (const ref of refs) {
+    const key = tmdbKey(ref);
+    if (warming.has(key)) continue;
+    warming.add(key);
+    void fetchTmdbInfo(ref)
+      .catch(() => undefined)
+      .finally(() => warming.delete(key));
+  }
 }

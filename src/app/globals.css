@@ -247,15 +247,6 @@ button:disabled,
   scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
 }
 
-@keyframes float {
-  from {
-    transform: scale(1);
-  }
-  to {
-    transform: scale(1.12);
-  }
-}
-
 /* Spinner 旋转动画 — 唯一命名避免 Tailwind v4 自动生成的 spin keyframe 冲突 */
 @keyframes astra-spin {
   to {

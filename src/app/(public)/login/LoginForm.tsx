@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useState, useRef, useEffect } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { Lock, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Spinner } from "@/components/spinner";
@@ -277,10 +278,20 @@ export default function LoginForm() {
   }
 
   return (
-    <Card className="relative z-10 w-full max-w-[420px] gap-0 overflow-hidden rounded-[28px] border border-slate-900/[0.08] bg-white/80 py-0 shadow-[0_24px_60px_rgba(15,23,42,0.08),0_2px_8px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-xl">
-      <CardContent className="flex flex-col items-center px-8 pb-7 pt-10">
+    <Card className="relative z-10 w-full max-w-[420px] gap-0 overflow-hidden rounded-[28px] border border-slate-900/[0.08] bg-white/85 py-0 shadow-[0_24px_60px_rgba(15,23,42,0.08),0_2px_8px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-xl">
+      {/* 顶部品牌色氛围 */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-gradient-to-b from-brand-50/90 via-brand-50/40 to-transparent"
+      />
+      {/* 顶部品牌色细线 */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/45 to-transparent"
+      />
+      <CardContent className="relative flex flex-col items-center px-6 pb-7 pt-9 sm:px-8 sm:pt-10">
         {/* Logo */}
-        <div className="mb-7 flex size-24 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-brand-400 p-[3px] shadow-lg shadow-brand-600/25">
+        <div className="mb-5 flex size-20 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-brand-400 p-[3px] shadow-lg shadow-brand-600/25">
           <Image
             src="/icon.png"
             alt="DeepSeed Logo"
@@ -292,11 +303,13 @@ export default function LoginForm() {
           />
         </div>
 
-        <h1 className="mb-2 text-[26px] font-bold tracking-[-0.03em] text-[#0b1220]">DeepSeed</h1>
+        <h1 className="mb-1.5 text-[24px] font-bold leading-tight tracking-[-0.03em] text-[#0b1220]">
+          DeepSeed
+        </h1>
 
         {/* ✅ 修复：补全了缺失的文案内容和闭合标签 */}
         <p
-          className={`mb-8 min-h-[20px] text-sm transition-colors duration-300 ${
+          className={`mb-6 min-h-[22px] text-center text-sm transition-colors duration-300 ${
             isStatusLoading
               ? "font-medium text-brand-700"
               : isStatusError
@@ -326,7 +339,7 @@ export default function LoginForm() {
 
         {/* ====== 统一表单 ====== */}
         <form
-          className="w-full space-y-3"
+          className="w-full space-y-3.5"
           onSubmit={showTotp ? handleTotpSubmit : handleCredentialsSubmit}
           noValidate
         >
@@ -338,26 +351,35 @@ export default function LoginForm() {
                 : "grid-rows-[1fr] opacity-100"
             }`}
           >
-            <div className="overflow-hidden space-y-3">
+            <div className="overflow-hidden space-y-3.5">
               {/* 邮箱 */}
               <div className="space-y-1">
                 <label htmlFor="login-email" className="sr-only">
                   邮箱地址
                 </label>
-                <input
-                  id="login-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  placeholder="邮箱地址"
-                  autoComplete="email"
-                  autoFocus={!showTotp}
-                  aria-invalid={!!error && !showTotp}
-                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
-                />
+                <div className="relative">
+                  <Mail
+                    aria-hidden
+                    strokeWidth={1.75}
+                    className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-slate-400"
+                  />
+                  <input
+                    id="login-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder="邮箱地址"
+                    autoComplete="email"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    autoFocus={!showTotp}
+                    aria-invalid={!!error && !showTotp}
+                    className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-11 pr-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-300 hover:bg-slate-50 focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-500/20 aria-invalid:border-red-300 aria-invalid:focus:border-red-400 aria-invalid:focus:ring-red-500/15"
+                  />
+                </div>
               </div>
 
               {/* 密码 */}
@@ -366,6 +388,11 @@ export default function LoginForm() {
                   密码
                 </label>
                 <div className="relative">
+                  <Lock
+                    aria-hidden
+                    strokeWidth={1.75}
+                    className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-slate-400"
+                  />
                   <input
                     id="login-password"
                     type={showPassword ? "text" : "password"}
@@ -377,7 +404,7 @@ export default function LoginForm() {
                     placeholder="密码"
                     autoComplete="current-password"
                     aria-invalid={!!error && !showTotp}
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-4 pr-12 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 [&::-ms-clear]:hidden [&::-ms-reveal]:hidden"
+                    className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-11 pr-12 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-300 hover:bg-slate-50 focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-500/20 aria-invalid:border-red-300 aria-invalid:focus:border-red-400 aria-invalid:focus:ring-red-500/15 [&::-ms-clear]:hidden [&::-ms-reveal]:hidden"
                   />
                   <EyeButton
                     visible={showPassword}
@@ -453,7 +480,7 @@ export default function LoginForm() {
                       onFocus={(e) => e.currentTarget.select()}
                       tabIndex={showTotp ? 0 : -1}
                       aria-label={`验证码第 ${i + 1} 位`}
-                      className={`h-14 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white text-center text-2xl font-bold text-slate-900 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 ${showTotp ? "" : "pointer-events-none"}`}
+                      className={`h-14 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/70 text-center text-2xl font-bold text-slate-900 outline-none transition focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-500/20 ${showTotp ? "" : "pointer-events-none"}`}
                     />
                   ))}
                 </div>
@@ -471,7 +498,7 @@ export default function LoginForm() {
               }
             }}
             disabled={isAnyLoading}
-            className="disabled-primary h-[48px] w-full rounded-[14px] bg-brand-600 text-[15px] font-bold text-white shadow-lg shadow-brand-600/20 transition hover:-translate-y-0.5 hover:bg-brand-700 hover:shadow-xl hover:shadow-brand-600/30 disabled:translate-y-0"
+            className="disabled-primary h-[48px] w-full rounded-[14px] bg-gradient-to-b from-brand-500 to-brand-600 text-[15px] font-bold text-white shadow-lg shadow-brand-600/25 transition hover:from-brand-600 hover:to-brand-700 hover:shadow-xl hover:shadow-brand-600/30 disabled:bg-none"
           >
             {showTotp && !totpComplete ? "返回" : "登录"}
           </Button>
@@ -480,7 +507,7 @@ export default function LoginForm() {
         {/* ====== 分隔线 + GitHub ====== */}
         {!showTotp && (
           <>
-            <div className="my-5 flex w-full items-center gap-3">
+            <div className="my-6 flex w-full items-center gap-3">
               <div className="h-px flex-1 bg-slate-200" />
               <span className="text-xs text-slate-400">或使用以下方式</span>
               <div className="h-px flex-1 bg-slate-200" />
@@ -491,7 +518,7 @@ export default function LoginForm() {
               variant="outline"
               onClick={handleGithubLogin}
               disabled={isAnyLoading}
-              className="disabled-outline h-[48px] w-full rounded-[14px] text-[15px] font-semibold shadow-sm transition disabled:translate-y-0 hover:-translate-y-0.5 hover:shadow-md border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              className="disabled-outline h-[48px] w-full rounded-[14px] text-[15px] font-semibold shadow-sm transition hover:border-slate-300 hover:shadow-md border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
             >
               <span className="flex items-center gap-2.5">
                 <GitHubIcon className="size-5" />

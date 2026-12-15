@@ -932,8 +932,8 @@ export default function GameClient(props: {
           </div>
 
           <div className="bannerInfo">
-            <div className="bannerName">奔行世间</div>
-            <div className="bannerTime">永久开放</div>
+            <div className="bannerName">星愿回响</div>
+            <div className="bannerTime">祈愿不息 · 回响常在</div>
           </div>
 
           <div className="bottomBar">

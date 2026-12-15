@@ -1,6 +1,5 @@
 import Link from "next/link";
 import MediaGallery from "@/components/media-gallery";
-import PostsTable from "@/components/posts-table";
 import DownloadButton from "@/components/download-button";
 import { notFound, redirect } from "next/navigation";
 import { query, ensureSchema } from "@/lib/db";
@@ -15,7 +14,6 @@ import FavoriteButton from "@/components/favorite-button";
 import { parseMediaInfo, findValue } from "@/lib/mediainfo";
 import { parseTorrentFileList, type TorrentFileEntry } from "@/lib/bencode";
 import { extractTmdbRef, fetchTmdbInfo } from "@/lib/tmdb";
-import type { TmdbRef } from "@/lib/tmdb-link";
 import TmdbIntroCard from "@/components/tmdb-intro-card";
 import Popover from "@/components/popover";
 import PostTag from "@/components/post-tag";
@@ -162,67 +160,6 @@ async function fetchPost(id: string): Promise<DetailPost | null> {
   } catch (err) {
     console.error("[帖子详情] fetchPost 失败:", err);
     return null;
-  }
-}
-
-/** 字节数转可读体积 */
-function formatSize(bytes: number | null): string | null {
-  if (bytes == null || bytes <= 0) return null;
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let i = 0;
-  let n = bytes;
-  while (n >= 1024 && i < units.length - 1) {
-    n /= 1024;
-    i++;
-  }
-  return `${n.toFixed(n >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
-}
-
-type OtherVersion = {
-  id: string;
-  category: string;
-  title: string;
-  subtitle: string | null;
-  tags: string[] | null;
-  hot: boolean;
-  torrent_size: number | null;
-  seed_count: number;
-  created_at: string;
-};
-
-/** 同一 TMDB 作品的其他发布版本 */
-async function loadOtherVersions(postId: string, ref: TmdbRef): Promise<OtherVersion[]> {
-  try {
-    const rows = await query<OtherVersion & { external_link: string | null }>(
-      `SELECT id, category, title, subtitle, tags, hot, torrent_size, seed_count, created_at, external_link
-         FROM public.posts
-        WHERE id <> $1
-          AND status = 'published'
-          AND post_type = 'torrent'
-          AND external_link ILIKE '%themoviedb.org/%'
-        ORDER BY created_at DESC
-        LIMIT 80`,
-      [postId],
-    );
-    return rows
-      .filter((r) => {
-        const other = extractTmdbRef(r.external_link);
-        return other?.mediaType === ref.mediaType && other.id === ref.id;
-      })
-      .slice(0, 10)
-      .map((r) => ({
-        id: r.id,
-        category: r.category,
-        title: r.title,
-        subtitle: r.subtitle,
-        tags: r.tags,
-        hot: r.hot,
-        torrent_size: r.torrent_size,
-        seed_count: r.seed_count,
-        created_at: r.created_at,
-      }));
-  } catch {
-    return [];
   }
 }
 
@@ -391,8 +328,6 @@ export default async function PostDetailPage({ params }: { params: Promise<{ id:
 
   // 打赏：最近答谢
   const tips = await loadTips(post.id);
-  // 其他版本 — 同一 TMDB 作品的其他分集/压制版本
-  const otherVersions = tmdbRef ? await loadOtherVersions(post.id, tmdbRef) : [];
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-10">
@@ -710,120 +645,9 @@ export default async function PostDetailPage({ params }: { params: Promise<{ id:
           );
         })()}
 
-      {/* 种子档案 — 表头展示体积/做种/下载/完成，右侧展开文件列表 */}
-      {(post.torrent_name || post.torrent_info_hash) && (
-        <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm shadow-slate-900/[0.03] [[data-background=tohru]_&]:bg-transparent">
-          <details className="group">
-            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-5 gap-y-1 bg-slate-50/70 px-5 py-3 transition hover:bg-slate-50 group-open:border-b group-open:border-slate-200 [&::-webkit-details-marker]:hidden">
-              <span className="inline-flex size-6 items-center justify-center rounded-md bg-slate-700 text-white text-[10px] font-bold">
-                T
-              </span>
-              <span className="text-sm font-semibold text-slate-800">种子档案</span>
-              <span className="flex flex-1 flex-col items-center gap-0.5 text-center text-[13px] leading-tight text-slate-500">
-                <span className="whitespace-nowrap">
-                  体积{" "}
-                  <span className="font-semibold tabular-nums text-slate-800">
-                    {formatSize(post.torrent_size) ?? "—"}
-                  </span>
-                </span>
-                <span className="whitespace-nowrap">
-                  做种{" "}
-                  <span className="font-semibold tabular-nums text-slate-800">{post.seed_count ?? 0}</span>
-                  <span className="text-slate-300">/</span>下载{" "}
-                  <span className="font-semibold tabular-nums text-slate-800">{post.leech_count ?? 0}</span>
-                  <span className="text-slate-300">/</span>完成{" "}
-                  <span className="font-semibold tabular-nums text-slate-800">
-                    {post.download_count ?? 0}
-                  </span>
-                </span>
-              </span>
-              <svg
-                viewBox="0 0 20 20"
-                fill="none"
-                className="size-4 shrink-0 text-slate-400 transition group-open:rotate-180"
-              >
-                <path
-                  d="M5 8l5 5 5-5"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </summary>
-
-            {post.torrent_files && post.torrent_files.length > 0 ? (
-              <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
-                {post.torrent_files.map((f) => (
-                  <li key={f.path} className="flex items-start gap-3 px-5 py-1.5 text-[13px] leading-6">
-                    <span
-                      className="min-w-0 flex-1 break-all font-mono text-slate-700"
-                      data-no-translate
-                    >
-                      {f.path}
-                    </span>
-                    <span className="shrink-0 tabular-nums text-slate-500">
-                      {formatSize(f.size) ?? "—"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="px-5 py-6 text-center text-sm text-slate-400">暂无文件信息</p>
-            )}
-          </details>
-        </div>
-      )}
-
       {/* 媒体区：封面 + 截图（独立卡片）*/}
       {post.screenshot_urls && post.screenshot_urls.length > 0 && (
         <MediaGallery coverUrl={null} screenshotUrls={post.screenshot_urls} title={post.title} />
-      )}
-
-      {/* 其他版本 — 同一 TMDB 作品的其他发布，默认收起；没有也保留入口 */}
-      {tmdbRef && (
-        <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm shadow-slate-900/[0.03] [[data-background=tohru]_&]:bg-transparent">
-          {otherVersions.length > 0 ? (
-            <details className="group">
-              <summary className="flex cursor-pointer list-none items-center gap-2 bg-slate-50/70 px-5 py-3 transition hover:bg-slate-50 group-open:border-b group-open:border-slate-200 [&::-webkit-details-marker]:hidden">
-                <span className="inline-flex size-6 items-center justify-center rounded-md bg-brand-600 text-white text-[10px] font-bold">
-                  V
-                </span>
-                <span className="text-sm font-semibold text-slate-800">其他版本</span>
-                <span className="text-xs text-slate-400">{otherVersions.length}</span>
-                <svg
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  className="ml-auto size-4 text-slate-400 transition group-open:rotate-180"
-                >
-                  <path
-                    d="M5 8l5 5 5-5"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </summary>
-              <div className="p-3">
-                <PostsTable posts={otherVersions} categoryMeta={CATEGORY_META} embedded />
-              </div>
-            </details>
-          ) : (
-            <div className="flex items-center gap-2 bg-slate-50/70 px-5 py-3">
-              <span className="inline-flex size-6 items-center justify-center rounded-md bg-brand-600 text-white text-[10px] font-bold">
-                V
-              </span>
-              <span className="text-sm font-semibold text-slate-800">其他版本</span>
-              <Link
-                href="/upload"
-                className="ml-auto rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-brand-700"
-              >
-                去发布
-              </Link>
-            </div>
-          )}
-        </div>
       )}
 
       {/* 打赏 — 消耗魔力值答谢作者 */}

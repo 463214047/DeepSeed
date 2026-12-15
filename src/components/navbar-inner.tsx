@@ -90,34 +90,8 @@ export default function NavbarInner({
           </span>
         </Link>
 
-        {/* 中间：种子资源 + 游戏 + 论坛 + 搜索 */}
+        {/* 中间：游戏 + 论坛 + 搜索 */}
         <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
-          {/* 种子资源入口 */}
-          <Link
-            href="/torrents"
-            aria-label="种子资源"
-            className="group/torrents grid size-10 shrink-0 place-items-center rounded-full text-slate-500 outline-none ring-offset-2 transition-all duration-300 hover:scale-110 hover:bg-slate-100 hover:text-slate-900 active:scale-95 focus-visible:ring-2 focus-visible:ring-slate-400"
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              className="size-7 transition-transform duration-300 group-hover/torrents:-translate-y-0.5"
-            >
-              <rect
-                x="2.5"
-                y="4.5"
-                width="19"
-                height="15"
-                rx="2.5"
-                stroke="currentColor"
-                strokeWidth="1.5"
-              />
-              <path d="M2 9.5h20" stroke="currentColor" strokeWidth="1.5" />
-              <circle cx="18" cy="14.5" r="1" fill="currentColor" />
-            </svg>
-          </Link>
-
           {/* 游戏入口 */}
           <Link
             href="/game"
