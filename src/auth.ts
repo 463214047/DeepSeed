@@ -155,8 +155,6 @@ export const { handlers, auth } = NextAuth({
         const ghName =
           (profile as { name?: string } | undefined)?.name ?? ghLogin ?? ghEmail.split("@")[0];
 
-        console.log("[auth] GitHub signIn callback", { ghEmail, ghId, ghLogin });
-
         try {
           // 1. 查本地有没有同 email 账号
           const existing = await query<{ email: string }>(

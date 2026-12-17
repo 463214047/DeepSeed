@@ -1,20 +1,140 @@
-// import HeroCarousel from "@/components/hero-carousel";
-import TorrentsPage from "./torrents/page";
+import { query, ensureSchema } from "@/lib/db";
+import { auth } from "@/auth";
+import ListContainer from "@/components/list-container";
 
 export const metadata = {
   title: "首页",
 };
 
+// 强制动态渲染：做种/下载数来自 tracker announce 实时写入，不能缓存
 export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 
-export default function HomePage() {
-  // 首页原有内容（暂时下线，后续启用）
-  // return (
-  //   <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
-  //     <HeroCarousel />
-  //   </div>
-  // );
+const CATEGORY_META: Record<string, { label: string; tagBg: string; tagText: string }> = {
+  游戏: { label: "游戏", tagBg: "bg-blue-600", tagText: "text-white" },
+  漫画: { label: "漫画", tagBg: "bg-emerald-600", tagText: "text-white" },
+  动漫: { label: "动漫", tagBg: "bg-violet-600", tagText: "text-white" },
+  电影: { label: "电影", tagBg: "bg-amber-500", tagText: "text-white" },
+  剧集: { label: "剧集", tagBg: "bg-rose-500", tagText: "text-white" },
+};
 
-  // 种子资源列表迁移到首页展示
-  return <TorrentsPage />;
+type TorrentPost = {
+  id: string;
+  category: string;
+  title: string;
+  subtitle: string | null;
+  tags: string[] | null;
+  cover_url: string | null;
+  screenshot_urls: string[] | null;
+  /** TMDB 海报（解析自外链中的 TMDB 作品链接，优先作为瀑布流封面） */
+  tmdb_poster?: string | null;
+  /** 出品国家/地区（来自 TMDB 缓存，用于首页筛选） */
+  countries?: string[];
+  torrent_name: string | null;
+  torrent_size: number | null;
+  torrent_info_hash: string | null;
+  /** 是否当前用户发布 */
+  mine?: boolean;
+  /** 当前用户是否正在做种 */
+  seeding?: boolean;
+  seed_count: number;
+  leech_count: number;
+  favorite_count: number;
+  download_count: number;
+  hot: boolean;
+  created_at: string;
+  author_name: string | null;
+  author_email: string;
+  anonymous: boolean;
+};
+
+let schemaEnsured = false;
+async function fetchPosts(email: string | null): Promise<TorrentPost[]> {
+  if (!schemaEnsured) {
+    await ensureSchema();
+    schemaEnsured = true;
+  }
+  try {
+    const rows = await query<TorrentPost & { tmdb_countries: string[] | null }>(
+      `SELECT p.id, p.category, p.title, p.subtitle,
+              p.tags, p.cover_url, p.screenshot_urls, p.tmdb_poster, p.tmdb_countries,
+              p.author_email, p.anonymous,
+              CASE WHEN p.anonymous THEN NULL ELSE p.author_name END AS author_name,
+              p.torrent_name, p.torrent_size, p.torrent_info_hash,
+              p.seed_count, p.leech_count, p.favorite_count, p.download_count,
+              p.hot, p.created_at
+       FROM public.posts p
+       WHERE p.status = 'published'
+         AND p.post_type = 'torrent'
+       ORDER BY p.hot DESC, p.created_at DESC
+       LIMIT 30`,
+    );
+
+    // 当前用户正在做种的 info_hash（45 分钟内有心跳才算在线）
+    const seedingSet = new Set<string>();
+    if (email) {
+      try {
+        const seedingRows = await query<{ info_hash: string }>(
+          `SELECT info_hash FROM public.user_torrent_stats
+            WHERE user_email = $1 AND is_seeding
+              AND last_announce > NOW() - INTERVAL '45 minutes'`,
+          [email],
+        );
+        for (const r of seedingRows) seedingSet.add(r.info_hash);
+      } catch {
+        // 统计表未就绪时忽略
+      }
+    }
+
+    // pg 的 numeric/bigint 类型返回的是 string — 统一转 number
+    return rows.map((r) => {
+      const { tmdb_countries, ...rest } = r;
+      return {
+        ...rest,
+        tmdb_poster: r.tmdb_poster ?? null,
+        countries: Array.isArray(tmdb_countries) ? tmdb_countries : [],
+        mine: email ? r.author_email === email : false,
+        seeding: r.torrent_info_hash ? seedingSet.has(r.torrent_info_hash) : false,
+        anonymous: Boolean(r.anonymous),
+        hot: Boolean(r.hot),
+        torrent_size: r.torrent_size != null ? Number(r.torrent_size) : null,
+        seed_count: Number(r.seed_count ?? 0),
+        leech_count: Number(r.leech_count ?? 0),
+        favorite_count: Number(r.favorite_count ?? 0),
+        download_count: Number(r.download_count ?? 0),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** 统计出现频次并取前 N 项，作为筛选项 */
+function topFilterValues(values: string[], limit = 20): string[] {
+  const counts = new Map<string, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh-CN"))
+    .slice(0, limit)
+    .map(([v]) => v);
+}
+
+export default async function HomePage() {
+  const session = await auth();
+  const email = session?.user?.email ?? null;
+  const posts = await fetchPosts(email);
+  const filterOptions = {
+    countries: topFilterValues(posts.flatMap((p) => p.countries ?? [])),
+    tags: topFilterValues(posts.flatMap((p) => p.tags ?? [])),
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
+      <ListContainer
+        posts={posts}
+        categoryMeta={CATEGORY_META}
+        filterOptions={filterOptions}
+      />
+    </div>
+  );
 }

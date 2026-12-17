@@ -3,8 +3,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { ChevronDown, Check, Tag, Globe, User, X } from "lucide-react";
 import PostsTable from "./posts-table";
-// 瀑布流暂时下线，后续启用时取消注释
-// import PostsWaterfall from "./posts-waterfall";
 import type { HomePost } from "@/lib/post-types";
 
 type CategoryMeta = { label: string; tagBg: string; tagText: string };
@@ -21,14 +19,11 @@ type FilterablePost = HomePost & {
 interface Props {
   posts: FilterablePost[];
   categoryMeta: Record<string, CategoryMeta>;
-  fallbackGradient: Record<string, string>;
   /** 筛选项来源；不传则不显示筛选栏 */
   filterOptions?: { countries: string[]; tags: string[] };
   /** 是否后台定时刷新列表（默认 true；搜索页传 false，避免把搜索结果刷成首页数据） */
   poll?: boolean;
 }
-
-// type View = "table" | "waterfall";
 
 // 轮询间隔 — tracker 上报间隔通常 30-60 秒，15 秒一次够实时又不浪费
 const POLL_MS = 15_000;
@@ -36,12 +31,9 @@ const POLL_MS = 15_000;
 export default function ListContainer({
   posts: initialPosts,
   categoryMeta,
-  // fallbackGradient,
   filterOptions,
   poll = true,
 }: Props) {
-  // 默认列表视图，不持久化（瀑布流暂时下线）
-  // const [view, setView] = useState<View>("table");
   const [posts, setPosts] = useState<FilterablePost[]>(initialPosts);
   const lastFetchRef = useRef(0);
 
@@ -81,7 +73,7 @@ export default function ListContainer({
     [posts, activeCategories, activeTags, activeCountries, onlyMine, onlySeeding],
   );
 
-  // 后台静默刷新 — 只更新变化的计数字段，保留对象引用避免瀑布流闪烁
+  // 后台静默刷新 — 只更新变化的计数字段，保留对象引用避免列表闪烁
   const refresh = useCallback(async () => {
     const now = Date.now();
     if (now - lastFetchRef.current < POLL_MS * 0.8) return;
@@ -274,17 +266,6 @@ export default function ListContainer({
         </div>
       )}
 
-      {/* 瀑布流暂时下线，后续启用时取消注释
-      {view === "waterfall" ? (
-        <PostsWaterfall
-          posts={visiblePosts}
-          categoryMeta={categoryMeta}
-          fallbackGradient={fallbackGradient}
-        />
-      ) : (
-        <PostsTable posts={visiblePosts} categoryMeta={categoryMeta} />
-      )}
-      */}
       <PostsTable posts={visiblePosts} categoryMeta={categoryMeta} />
     </section>
   );

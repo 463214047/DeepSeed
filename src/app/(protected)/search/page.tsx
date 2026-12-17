@@ -17,14 +17,6 @@ const CATEGORY_META: Record<
   剧集: { label: "剧集", tagBg: "bg-rose-500", tagText: "text-white", emoji: "📺" },
 };
 
-const FALLBACK_GRADIENT: Record<string, string> = {
-  游戏: "from-sky-400 to-indigo-500",
-  漫画: "from-emerald-400 to-teal-500",
-  动漫: "from-violet-400 to-fuchsia-500",
-  电影: "from-rose-400 to-orange-400",
-  剧集: "from-amber-400 to-yellow-600",
-};
-
 /** 统计出现频次并取前 N 项，作为筛选项 */
 function topFilterValues(values: string[], limit = 20): string[] {
   const counts = new Map<string, number>();
@@ -316,7 +308,6 @@ export default async function SearchPage({
             <ListContainer
               posts={torrentRows}
               categoryMeta={CATEGORY_META}
-              fallbackGradient={FALLBACK_GRADIENT}
               filterOptions={torrentFilterOptions}
               poll={false}
             />

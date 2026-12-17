@@ -4,19 +4,18 @@ import Image from "next/image";
 import { useState, useRef, useEffect } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { Lock, Mail } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Spinner } from "@/components/spinner";
 import { AUTH_CODES, AUTH_ERROR_MESSAGES, NEXTAUTH_ERROR_FALLBACK } from "@/lib/auth-codes";
 
-export default function LoginForm() {
+export default function LoginForm({ initialError = null }: { initialError?: string | null }) {
   const router = useRouter();
 
   const [showTotp, setShowTotp] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  // 6 位验证码按格存储，逐格输入/删除，提交时拼成完整字符串
   const [totpDigits, setTotpDigits] = useState<string[]>(() => Array(6).fill(""));
   const totp = totpDigits.join("");
   const totpComplete = totpDigits.every((d) => d !== "");
@@ -26,17 +25,21 @@ export default function LoginForm() {
   const [githubLoading, setGithubLoading] = useState(false);
   const isAnyLoading = credentialLoading || githubLoading;
 
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [loadingMsg, setLoadingMsg] = useState<string | null>(null);
   const totpRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  // 计算当前要显示的副标题状态文案
-  // 优先级：loading > 错误 > 成功 > 默认引导文案
   const statusMessage = loadingMsg || error || successMsg;
   const isStatusLoading = !!loadingMsg;
   const isStatusError = !loadingMsg && !!error;
   const isStatusSuccess = !loadingMsg && !!successMsg && !error;
+
+  useEffect(() => {
+    if (initialError) {
+      router.replace("/login");
+    }
+  }, [initialError, router]);
 
   useEffect(() => {
     if (showTotp) {
@@ -51,8 +54,11 @@ export default function LoginForm() {
     }
   }, [successMsg]);
 
-  // NextAuth CredentialsSignin 通过 result.error + result.code 传递错误
-  // 前端根据 AUTH_ERROR_MESSAGES 映射为中文消息；非 CredentialsSignin 错误用 NEXTAUTH_ERROR_FALLBACK 兜底
+  function finishLogin() {
+    setSuccessMsg("登录成功，正在跳转…");
+    router.push("/");
+    router.refresh();
+  }
 
   async function handleCredentialsSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -78,7 +84,6 @@ export default function LoginForm() {
       if (result?.error) {
         const code = result.code ?? "";
 
-        // TOTP 二次验证：切换到 TOTP 输入步骤
         if (code === AUTH_CODES.TOTP_REQUIRED) {
           setShowTotp(true);
           setLoadingMsg(null);
@@ -87,8 +92,6 @@ export default function LoginForm() {
           return;
         }
 
-        // CredentialsSignin 错误：根据 code 映射中文
-        // 其他 NextAuth 错误类型：用 fallback 兜底
         const msg =
           result.error === "CredentialsSignin"
             ? (AUTH_ERROR_MESSAGES[code] ?? AUTH_ERROR_MESSAGES[AUTH_CODES.INVALID_CREDENTIALS])
@@ -100,10 +103,7 @@ export default function LoginForm() {
         return;
       }
 
-      // 登录成功 — 保持 loading=true 直到页面跳转
-      setSuccessMsg("登录成功，正在跳转…");
-      router.push("/");
-      router.refresh();
+      finishLogin();
     } catch (err) {
       console.error("[login] credentials 登录异常:", err);
       setError("网络异常，请稍后重试");
@@ -114,7 +114,6 @@ export default function LoginForm() {
 
   async function handleTotpSubmit(e: React.FormEvent) {
     e.preventDefault();
-    // 验证码未填满时不提交（此时主按钮为「返回」）
     if (!totpComplete) return;
     setError(null);
     setSuccessMsg(null);
@@ -136,7 +135,6 @@ export default function LoginForm() {
             ? (AUTH_ERROR_MESSAGES[code] ?? "验证失败，请重新输入")
             : (NEXTAUTH_ERROR_FALLBACK[result.error] ?? "登录失败，请稍后重试");
         setError(msg);
-        // 验证码错误后清空并回到第一格，方便直接重输
         setTotpDigits(Array(6).fill(""));
         totpRefs.current[0]?.focus();
         setLoadingMsg(null);
@@ -144,10 +142,7 @@ export default function LoginForm() {
         return;
       }
 
-      // 验证成功 — 保持 loading=true 直到页面跳转
-      setSuccessMsg("登录成功，正在跳转…");
-      router.push("/");
-      router.refresh();
+      finishLogin();
     } catch (err) {
       console.error("[login] TOTP 验证异常:", err);
       setError("网络异常，请稍后重试");
@@ -158,7 +153,6 @@ export default function LoginForm() {
     }
   }
 
-  /** 把数字从 index 开始逐格填入，并移动焦点 */
   const fillTotpDigits = (index: number, digits: string) => {
     setTotpDigits((prev) => {
       const next = [...prev];
@@ -177,7 +171,6 @@ export default function LoginForm() {
     setError(null);
     const digits = value.replace(/\D/g, "");
     if (!digits) {
-      // 输入了非数字：强制重渲清掉非法字符
       setTotpDigits((prev) => [...prev]);
       return;
     }
@@ -189,10 +182,8 @@ export default function LoginForm() {
       e.preventDefault();
       setError(null);
       if (totpDigits[index]) {
-        // 当前格有值 → 清空
         setTotpDigits((prev) => prev.map((d, i) => (i === index ? "" : d)));
       } else if (index > 0) {
-        // 当前格为空 → 回退清空上一格
         setTotpDigits((prev) => prev.map((d, i) => (i === index - 1 ? "" : d)));
         totpRefs.current[index - 1]?.focus();
       }
@@ -223,8 +214,7 @@ export default function LoginForm() {
     setError(null);
     setSuccessMsg(null);
 
-    // ---- 预检：浏览器报告离线 ----
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    if (!navigator.onLine) {
       setError("网络已断开，请检查您的网络连接后重试");
       return;
     }
@@ -233,8 +223,6 @@ export default function LoginForm() {
     setGithubLoading(true);
 
     try {
-      // NextAuth v5: 对 OAuth provider 用 redirect:false 会拿到授权 URL 而不是直接跳
-      // 这样 React 有机会先把 disabled 状态渲染出来
       const result = await signIn("github", { callbackUrl: "/", redirect: false });
 
       if (result?.error === "Configuration") {
@@ -252,8 +240,6 @@ export default function LoginForm() {
         return;
       }
 
-      // 给 React 足够时间把 disabled 按钮渲染出来再跳转
-      // 200ms 足够下一帧 paint，用户也能清楚看到"正在连接 GitHub…"状态
       window.setTimeout(() => {
         window.location.href = oauthUrl;
       }, 200);
@@ -265,10 +251,6 @@ export default function LoginForm() {
     }
   }
 
-  /**
-   * 点「忘记密码？」：整页跳转到 GitHub 授权验证身份，
-   * 授权完成后回到重置密码页设置新密码。
-   */
   function handleResetPasswordVerify() {
     setError(null);
     setSuccessMsg(null);
@@ -279,18 +261,7 @@ export default function LoginForm() {
 
   return (
     <Card className="relative z-10 w-full max-w-[420px] gap-0 overflow-hidden rounded-[28px] border border-slate-900/[0.08] bg-white/85 py-0 shadow-[0_24px_60px_rgba(15,23,42,0.08),0_2px_8px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-xl">
-      {/* 顶部品牌色氛围 */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-gradient-to-b from-brand-50/90 via-brand-50/40 to-transparent"
-      />
-      {/* 顶部品牌色细线 */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/45 to-transparent"
-      />
       <CardContent className="relative flex flex-col items-center px-6 pb-7 pt-9 sm:px-8 sm:pt-10">
-        {/* Logo */}
         <div className="mb-5 flex size-20 items-center justify-center rounded-full bg-gradient-to-br from-brand-600 to-brand-400 p-[3px] shadow-lg shadow-brand-600/25">
           <Image
             src="/icon.png"
@@ -307,7 +278,6 @@ export default function LoginForm() {
           DeepSeed
         </h1>
 
-        {/* ✅ 修复：补全了缺失的文案内容和闭合标签 */}
         <p
           className={`mb-6 min-h-[22px] text-center text-sm transition-colors duration-300 ${
             isStatusLoading
@@ -337,13 +307,11 @@ export default function LoginForm() {
           )}
         </p>
 
-        {/* ====== 统一表单 ====== */}
         <form
           className="w-full space-y-3.5"
           onSubmit={showTotp ? handleTotpSubmit : handleCredentialsSubmit}
           noValidate
         >
-          {/* 邮箱 & 密码区域 */}
           <div
             className={`grid transition-all duration-300 ease-out ${
               showTotp
@@ -352,7 +320,6 @@ export default function LoginForm() {
             }`}
           >
             <div className="overflow-hidden space-y-3.5">
-              {/* 邮箱 */}
               <div className="space-y-1">
                 <label htmlFor="login-email" className="sr-only">
                   邮箱地址
@@ -382,7 +349,6 @@ export default function LoginForm() {
                 </div>
               </div>
 
-              {/* 密码 */}
               <div className="space-y-1">
                 <label htmlFor="login-password" className="sr-only">
                   密码
@@ -406,15 +372,23 @@ export default function LoginForm() {
                     aria-invalid={!!error && !showTotp}
                     className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-11 pr-12 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-300 hover:bg-slate-50 focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-500/20 aria-invalid:border-red-300 aria-invalid:focus:border-red-400 aria-invalid:focus:ring-red-500/15 [&::-ms-clear]:hidden [&::-ms-reveal]:hidden"
                   />
-                  <EyeButton
-                    visible={showPassword}
-                    onToggle={() => setShowPassword((v) => !v)}
-                    label={showPassword ? "隐藏密码" : "显示密码"}
-                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                    title={showPassword ? "隐藏密码" : "显示密码"}
+                    tabIndex={-1}
+                    className="absolute right-1 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-lg text-slate-400 transition hover:text-slate-700 focus:outline-none"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="size-[18px]" />
+                    ) : (
+                      <Eye className="size-[18px]" />
+                    )}
+                  </button>
                 </div>
               </div>
 
-              {/* 忘记密码 */}
               <div className="flex items-center justify-end text-xs">
                 <button
                   type="button"
@@ -428,7 +402,6 @@ export default function LoginForm() {
             </div>
           </div>
 
-          {/* ====== TOTP 输入框 ====== */}
           <div
             className={`grid transition-all duration-300 ease-out ${
               showTotp ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
@@ -436,31 +409,13 @@ export default function LoginForm() {
           >
             <div className="overflow-hidden">
               <div className="space-y-3">
-                {/* TOTP 标题 */}
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                   <div className="grid size-7 place-items-center rounded-full bg-brand-600/10">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      className="size-4 text-brand-700"
-                      aria-hidden="true"
-                    >
-                      <rect
-                        x="4"
-                        y="10"
-                        width="16"
-                        height="10"
-                        rx="2"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                      />
-                      <path d="M8 10V7a4 4 0 1 1 8 0v3" stroke="currentColor" strokeWidth="1.5" />
-                    </svg>
+                    <Lock aria-hidden strokeWidth={1.75} className="size-4 text-brand-700" />
                   </div>
                   二次验证
                 </div>
 
-                {/* TOTP 输入框：6 个独立方格 */}
                 <div className="flex justify-between gap-2" role="group" aria-label="6位验证码">
                   {totpDigits.map((digit, i) => (
                     <input
@@ -488,7 +443,6 @@ export default function LoginForm() {
             </div>
           </div>
 
-          {/* 主操作按钮：验证码未填满时兼作「返回」（阻止默认提交，避免返回后又被自动登录） */}
           <Button
             type="submit"
             onClick={(e) => {
@@ -504,7 +458,6 @@ export default function LoginForm() {
           </Button>
         </form>
 
-        {/* ====== 分隔线 + GitHub ====== */}
         {!showTotp && (
           <>
             <div className="my-6 flex w-full items-center gap-3">
@@ -525,8 +478,6 @@ export default function LoginForm() {
                 使用 GitHub 登录
               </span>
             </Button>
-
-            {/* ====== 去注册 ====== */}
           </>
         )}
       </CardContent>
@@ -534,42 +485,6 @@ export default function LoginForm() {
   );
 }
 
-/* ---------- 密码显示/隐藏按钮 ---------- */
-function EyeButton({
-  visible,
-  onToggle,
-  label,
-}: {
-  visible: boolean;
-  onToggle: () => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-label={label}
-      title={label}
-      tabIndex={-1}
-      className="absolute right-1 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-lg text-slate-400 transition hover:text-slate-700 focus:outline-none"
-    >
-      <svg viewBox="0 0 24 24" fill="none" className="size-[18px]" aria-hidden="true">
-        <path
-          d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-        />
-        <circle cx="12" cy="12" r="3.2" stroke="currentColor" strokeWidth="1.6" />
-        {visible && (
-          <path d="M4 4l16 16" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        )}
-      </svg>
-    </button>
-  );
-}
-
-/* ---------- GitHub 图标 ---------- */
 function GitHubIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
