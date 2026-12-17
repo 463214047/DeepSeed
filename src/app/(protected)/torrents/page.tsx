@@ -1,13 +1,5 @@
 import { query, ensureSchema } from "@/lib/db";
 import { auth } from "@/auth";
-import {
-  extractTmdbRef,
-  readCachedMeta,
-  readCachedPosters,
-  tmdbKey,
-  warmCachedMeta,
-  type TmdbRef,
-} from "@/lib/tmdb";
 import ListContainer from "@/components/list-container";
 
 export const metadata = {
@@ -71,9 +63,9 @@ async function fetchPosts(email: string | null): Promise<TorrentPost[]> {
     schemaEnsured = true;
   }
   try {
-    const rows = await query<TorrentPost & { external_link: string | null }>(
+    const rows = await query<TorrentPost & { tmdb_countries: string[] | null }>(
       `SELECT p.id, p.category, p.title, p.subtitle,
-              p.tags, p.cover_url, p.screenshot_urls, p.external_link,
+              p.tags, p.cover_url, p.screenshot_urls, p.tmdb_poster, p.tmdb_countries,
               p.author_email, p.anonymous,
               CASE WHEN p.anonymous THEN NULL ELSE p.author_name END AS author_name,
               p.torrent_name, p.torrent_size, p.torrent_info_hash,
@@ -102,33 +94,13 @@ async function fetchPosts(email: string | null): Promise<TorrentPost[]> {
       }
     }
 
-    // 解析每个帖子的 TMDB 作品引用 → 直接读本地已缓存的海报 / 制作组 / 国家
-    const refsByPost = new Map<string, TmdbRef>();
-    for (const row of rows) {
-      const ref = extractTmdbRef(row.external_link);
-      if (ref) refsByPost.set(row.id, ref);
-    }
-    const refs = [...refsByPost.values()];
-    const [posters, metaMap] = await Promise.all([
-      readCachedPosters(refs),
-      readCachedMeta(refs),
-    ]);
-
-    // 旧缓存缺少制作组/国家 → 后台补全，下次访问即可筛选（不阻塞本次渲染）
-    const missing = refs.filter((ref) => !metaMap.has(tmdbKey(ref))).slice(0, 8);
-    warmCachedMeta(missing);
-
     // pg 的 numeric/bigint 类型返回的是 string — 统一转 number
     return rows.map((r) => {
-      const ref = refsByPost.get(r.id);
-      const meta = ref ? metaMap.get(tmdbKey(ref)) : undefined;
-      // external_link 只在服务端用于解析海报，不下发给客户端
-      const { external_link: externalLink, ...rest } = r;
-      void externalLink;
+      const { tmdb_countries, ...rest } = r;
       return {
         ...rest,
-        tmdb_poster: ref ? (posters.get(tmdbKey(ref)) ?? null) : null,
-        countries: meta?.countries ?? [],
+        tmdb_poster: r.tmdb_poster ?? null,
+        countries: Array.isArray(tmdb_countries) ? tmdb_countries : [],
         mine: email ? r.author_email === email : false,
         seeding: r.torrent_info_hash ? seedingSet.has(r.torrent_info_hash) : false,
         anonymous: Boolean(r.anonymous),

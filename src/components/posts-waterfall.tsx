@@ -42,7 +42,7 @@ const WaterfallItem = memo(function WaterfallItem({ post, meta, gradient }: Item
   return (
     <Link
       href={`/posts/${post.id}`}
-      className="mb-3 block break-inside-avoid overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-900/[0.03] transition hover:-translate-y-0.5 hover:shadow-md [[data-background=tohru]_&]:bg-transparent"
+      className="mb-3 block break-inside-avoid overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-900/[0.03] transition hover:-translate-y-0.5 hover:shadow-md md:mb-4 [[data-background=tohru]_&]:bg-transparent"
     >
       {/* 封面区 — 高度随内容变化，形成瀑布流 */}
       {cover ? (
@@ -82,7 +82,7 @@ const WaterfallItem = memo(function WaterfallItem({ post, meta, gradient }: Item
       )}
 
       {/* 信息区 */}
-      <div className="p-2.5">
+      <div className="p-3">
         <h3
           data-no-translate
           className="line-clamp-2 text-[14px] font-semibold leading-snug text-slate-900"
@@ -152,7 +152,7 @@ function PostsWaterfall({ posts, categoryMeta, fallbackGradient }: Props) {
   }
 
   return (
-    <div className="columns-2 gap-3 md:columns-3 lg:columns-4 [column-fill:_balance]">
+    <div className="columns-2 gap-3 md:columns-3 md:gap-4 lg:columns-4 [column-fill:_balance]">
       {posts.map((post) => (
         <WaterfallItem
           key={post.id}

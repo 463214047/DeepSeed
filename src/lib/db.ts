@@ -291,6 +291,12 @@ export async function ensureSchema(): Promise<void> {
       ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS is_adult BOOLEAN NOT NULL DEFAULT FALSE;
       -- forum 帖用 category 存 tag（求助/分享/邀请/讨论/公告）
       CREATE INDEX IF NOT EXISTS posts_type_idx ON public.posts(post_type, category, created_at DESC);
+
+      -- TMDB 字段冗余：列表直接读取，避免每次解析 external_link 再关联 tmdb_cache
+      ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS tmdb_media_type TEXT;
+      ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS tmdb_id BIGINT;
+      ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS tmdb_poster TEXT;
+      ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS tmdb_countries TEXT[];
     END $$;
 
     -- 帖子评论（支持回复）
@@ -467,6 +473,33 @@ export async function ensureSchema(): Promise<void> {
       fetched_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (media_type, tmdb_id)
     );
+
+    -- 历史帖子回填 TMDB 冗余字段（只读本地缓存，不发网络请求）
+    UPDATE public.posts p
+    SET tmdb_media_type = sub.media_type,
+        tmdb_id = sub.tmdb_id,
+        tmdb_poster = sub.poster,
+        tmdb_countries = sub.countries
+    FROM (
+      SELECT p2.id,
+             x.parts[1] AS media_type,
+             x.parts[2]::bigint AS tmdb_id,
+             m.data->>'posterUrl' AS poster,
+             COALESCE(
+               ARRAY(SELECT jsonb_array_elements_text(m.data->'countries')),
+               '{}'::text[]
+             ) AS countries
+      FROM public.posts p2
+      CROSS JOIN LATERAL (
+        SELECT regexp_match(p2.external_link, 'themoviedb\.org/(movie|tv)/([0-9]+)', 'i') AS parts
+      ) x
+      JOIN public.tmdb_cache m
+        ON m.media_type = x.parts[1]
+       AND m.tmdb_id = x.parts[2]::bigint
+      WHERE p2.tmdb_media_type IS NULL
+        AND x.parts IS NOT NULL
+    ) sub
+    WHERE p.id = sub.id;
 
     -- ====== 联系管理工单（不属于私信，全体管理员共享） ======
 

@@ -16,6 +16,7 @@ import {
   parseTorrentFileList,
 } from "@/lib/bencode";
 import { validateExternalLinks, serializeExternalLinks } from "@/lib/external-links";
+import { resolveTmdbPostFields } from "@/lib/tmdb";
 
 let schemaEnsured = false;
 async function ensureOnce() {
@@ -123,8 +124,20 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       if (!extResult.ok) {
         return NextResponse.json({ ok: false, message: extResult.message }, { status: 400 });
       }
+      const serialized = serializeExternalLinks(extResult.value);
       updates.push(`external_link = $${updates.length + 1}`);
-      values.push(serializeExternalLinks(extResult.value));
+      values.push(serialized);
+
+      // 同步冗余的 TMDB 字段（外链变更时重新解析）
+      const tmdb = await resolveTmdbPostFields(serialized);
+      updates.push(`tmdb_media_type = $${updates.length + 1}`);
+      values.push(tmdb.tmdb_media_type);
+      updates.push(`tmdb_id = $${updates.length + 1}`);
+      values.push(tmdb.tmdb_id);
+      updates.push(`tmdb_poster = $${updates.length + 1}`);
+      values.push(tmdb.tmdb_poster);
+      updates.push(`tmdb_countries = $${updates.length + 1}`);
+      values.push(tmdb.tmdb_countries);
     }
 
     setIfPresent("category", category);

@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { SlidersHorizontal, ChevronDown, Check } from "lucide-react";
+import { ChevronDown, Check, Tag, Globe, User, X } from "lucide-react";
 import PostsTable from "./posts-table";
-import PostsWaterfall from "./posts-waterfall";
+// 瀑布流暂时下线，后续启用时取消注释
+// import PostsWaterfall from "./posts-waterfall";
 import type { HomePost } from "@/lib/post-types";
 
 type CategoryMeta = { label: string; tagBg: string; tagText: string };
@@ -21,11 +22,13 @@ interface Props {
   posts: FilterablePost[];
   categoryMeta: Record<string, CategoryMeta>;
   fallbackGradient: Record<string, string>;
-  /** 筛选项来源；不传则不显示筛选按钮（如搜索页） */
+  /** 筛选项来源；不传则不显示筛选栏 */
   filterOptions?: { countries: string[]; tags: string[] };
+  /** 是否后台定时刷新列表（默认 true；搜索页传 false，避免把搜索结果刷成首页数据） */
+  poll?: boolean;
 }
 
-type View = "table" | "waterfall";
+// type View = "table" | "waterfall";
 
 // 轮询间隔 — tracker 上报间隔通常 30-60 秒，15 秒一次够实时又不浪费
 const POLL_MS = 15_000;
@@ -33,16 +36,16 @@ const POLL_MS = 15_000;
 export default function ListContainer({
   posts: initialPosts,
   categoryMeta,
-  fallbackGradient,
+  // fallbackGradient,
   filterOptions,
+  poll = true,
 }: Props) {
-  // 默认列表视图，不持久化
-  const [view, setView] = useState<View>("table");
+  // 默认列表视图，不持久化（瀑布流暂时下线）
+  // const [view, setView] = useState<View>("table");
   const [posts, setPosts] = useState<FilterablePost[]>(initialPosts);
   const lastFetchRef = useRef(0);
 
-  // 筛选状态：单选维度用 null 表示「全部」，我的做种/发布为独立开关
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  // 筛选状态：分类 / 标签 / 国家均多选，空数组表示「全部」
   const [activeCategories, setActiveCategories] = useState<string[]>([]);
   const [activeTags, setActiveTags] = useState<string[]>([]);
   const [activeCountries, setActiveCountries] = useState<string[]>([]);
@@ -77,16 +80,6 @@ export default function ListContainer({
       ),
     [posts, activeCategories, activeTags, activeCountries, onlyMine, onlySeeding],
   );
-
-  // Esc 关闭筛选面板
-  useEffect(() => {
-    if (!filtersOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setFiltersOpen(false);
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [filtersOpen]);
 
   // 后台静默刷新 — 只更新变化的计数字段，保留对象引用避免瀑布流闪烁
   const refresh = useCallback(async () => {
@@ -153,6 +146,7 @@ export default function ListContainer({
   }, []);
 
   useEffect(() => {
+    if (!poll) return;
     // 挂载后等 3 秒再第一次刷新（让 SSR 首屏先出）
     const t1 = setTimeout(refresh, 3000);
     const t2 = setInterval(refresh, POLL_MS);
@@ -166,117 +160,121 @@ export default function ListContainer({
       clearInterval(t2);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [refresh]);
+  }, [refresh, poll]);
 
   return (
     <section>
-      {/* 顶部工具栏：筛选（左） + 视图切换（右） */}
-      <div className="mb-3 flex items-center gap-2">
-        {filterOptions && (
-          <button
-            type="button"
-            onClick={() => setFiltersOpen((v) => !v)}
-            aria-expanded={filtersOpen}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition ${
-              activeFilterCount > 0 || filtersOpen
-                ? "border-brand-200 bg-brand-50 text-brand-700"
-                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
-            }`}
-          >
-            <SlidersHorizontal className="size-3.5" />
-            筛选
-            {activeFilterCount > 0 && (
-              <span className="grid size-4 place-items-center rounded-full bg-brand-600 text-[10px] font-semibold text-white">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-        )}
-        {/* 视图切换 */}
-        <div className="ml-auto inline-flex rounded-full border border-slate-200/70 bg-slate-100/80 p-0.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setView("waterfall")}
-            className={`flex items-center gap-1.5 rounded-full px-3 py-1 transition ${
-              view === "waterfall"
-                ? "bg-brand-600 text-white shadow-sm shadow-brand-600/20"
-                : "text-slate-500 hover:text-slate-700"
-            }`}
-          >
-            <svg viewBox="0 0 20 20" fill="none" className="size-3.5">
-              <path
-                d="M4 4h5v6H4zM11 4h5v10h-5zM4 12h5v4H4z"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-              />
-            </svg>
-            瀑布流
-          </button>
-          <button
-            type="button"
-            onClick={() => setView("table")}
-            className={`flex items-center gap-1.5 rounded-full px-3 py-1 transition ${
-              view === "table"
-                ? "bg-brand-600 text-white shadow-sm shadow-brand-600/20"
-                : "text-slate-500 hover:text-slate-700"
-            }`}
-          >
-            <svg viewBox="0 0 20 20" fill="none" className="size-3.5">
-              <path
-                d="M3 5h14M3 10h14M3 15h14"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
-            列表
-          </button>
-        </div>
-      </div>
+      {/* 筛选栏：分类胶囊 + 条件菜单 + 已选条件 */}
+      {filterOptions && (
+        <div className="mb-4 space-y-2.5">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+            {/* 分类胶囊（多选，未选表示全部） */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setActiveCategories([])}
+                className={pillCls(activeCategories.length === 0)}
+              >
+                全部
+              </button>
+              {Object.entries(categoryMeta).map(([key, meta]) => {
+                const active = activeCategories.includes(key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() =>
+                      setActiveCategories((prev) =>
+                        prev.includes(key) ? prev.filter((v) => v !== key) : [...prev, key],
+                      )
+                    }
+                    className={pillCls(active)}
+                  >
+                    <span
+                      className={`size-1.5 rounded-full ${active ? "bg-white/80" : meta.tagBg}`}
+                    />
+                    {meta.label}
+                  </button>
+                );
+              })}
+            </div>
 
-      {/* 筛选面板：与列表同宽，横向排列，展开时把列表下推 */}
-      {filterOptions && filtersOpen && (
-        <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-sm shadow-slate-900/[0.03]">
-          <MultiSelect
-            label="类别"
-            options={Object.keys(categoryMeta)}
-            values={activeCategories}
-            onChange={setActiveCategories}
-          />
-          <MultiSelect
-            label="标签"
-            options={filterOptions.tags}
-            values={activeTags}
-            onChange={setActiveTags}
-          />
-          <MultiSelect
-            label="国家/地区"
-            options={filterOptions.countries}
-            values={activeCountries}
-            onChange={setActiveCountries}
-          />
-          <span aria-hidden className="hidden h-5 w-px bg-slate-200 sm:block" />
-          <div className="flex items-center gap-1.5">
-            <FilterChip active={onlySeeding} onClick={() => setOnlySeeding((v) => !v)}>
-              我的做种
-            </FilterChip>
-            <FilterChip active={onlyMine} onClick={() => setOnlyMine((v) => !v)}>
-              我的发布
-            </FilterChip>
+            <span aria-hidden className="hidden h-5 w-px bg-slate-200 sm:block" />
+
+            {/* 条件菜单 */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <FilterMenu
+                icon={<Tag className="size-3.5" />}
+                label="标签"
+                options={filterOptions.tags.map((v) => ({ value: v, label: v }))}
+                values={activeTags}
+                onChange={setActiveTags}
+              />
+              <FilterMenu
+                icon={<Globe className="size-3.5" />}
+                label="国家/地区"
+                options={filterOptions.countries.map((v) => ({ value: v, label: v }))}
+                values={activeCountries}
+                onChange={setActiveCountries}
+              />
+              <FilterMenu
+                icon={<User className="size-3.5" />}
+                label="我的"
+                options={[
+                  { value: "seeding", label: "我的做种" },
+                  { value: "mine", label: "我的发布" },
+                ]}
+                values={[
+                  ...(onlySeeding ? ["seeding"] : []),
+                  ...(onlyMine ? ["mine"] : []),
+                ]}
+                onChange={(next) => {
+                  setOnlySeeding(next.includes("seeding"));
+                  setOnlyMine(next.includes("mine"));
+                }}
+              />
+            </div>
           </div>
+
+          {/* 已选条件：可逐个移除 */}
           {activeFilterCount > 0 && (
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="ml-auto text-xs text-brand-700 transition hover:underline"
-            >
-              清除筛选
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeCategories.map((c) => (
+                <ActiveChip
+                  key={`c-${c}`}
+                  label={c}
+                  onRemove={() => setActiveCategories((prev) => prev.filter((v) => v !== c))}
+                />
+              ))}
+              {activeTags.map((t) => (
+                <ActiveChip
+                  key={`t-${t}`}
+                  label={`标签：${t}`}
+                  onRemove={() => setActiveTags((prev) => prev.filter((v) => v !== t))}
+                />
+              ))}
+              {activeCountries.map((c) => (
+                <ActiveChip
+                  key={`n-${c}`}
+                  label={`地区：${c}`}
+                  onRemove={() => setActiveCountries((prev) => prev.filter((v) => v !== c))}
+                />
+              ))}
+              {onlySeeding && <ActiveChip label="我的做种" onRemove={() => setOnlySeeding(false)} />}
+              {onlyMine && <ActiveChip label="我的发布" onRemove={() => setOnlyMine(false)} />}
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="ml-1 text-[11px] text-slate-400 transition hover:text-brand-700"
+              >
+                清除全部
+              </button>
+            </div>
           )}
         </div>
       )}
 
+      {/* 瀑布流暂时下线，后续启用时取消注释
       {view === "waterfall" ? (
         <PostsWaterfall
           posts={visiblePosts}
@@ -286,45 +284,49 @@ export default function ListContainer({
       ) : (
         <PostsTable posts={visiblePosts} categoryMeta={categoryMeta} />
       )}
+      */}
+      <PostsTable posts={visiblePosts} categoryMeta={categoryMeta} />
     </section>
   );
 }
 
-/** 筛选面板里的单选 chip */
-function FilterChip({
-  active,
-  children,
-  onClick,
-}: {
-  active: boolean;
-  children: string;
-  onClick: () => void;
-}) {
+/** 分类胶囊样式 */
+function pillCls(active: boolean) {
+  return `inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition ${
+    active
+      ? "border-brand-600 bg-brand-600 text-white shadow-sm shadow-brand-600/20"
+      : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+  }`;
+}
+
+/** 已选条件标签，可单独移除 */
+function ActiveChip({ label, onRemove }: { label: string; onRemove: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`rounded-full border px-2.5 py-1 text-xs transition ${
-        active
-          ? "border-brand-500 bg-brand-50 text-brand-700"
-          : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
-      }`}
-    >
-      {children}
-    </button>
+    <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700 ring-1 ring-brand-100">
+      {label}
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`移除 ${label}`}
+        className="grid size-3.5 place-items-center rounded-full text-brand-500 transition hover:bg-brand-100 hover:text-brand-700"
+      >
+        <X className="size-2.5" strokeWidth={2.5} />
+      </button>
+    </span>
   );
 }
 
-/** 多选下拉：按钮展示已选摘要，展开为带勾选的选项列表 */
-function MultiSelect({
+/** 多选下拉菜单：触发按钮在激活态高亮，面板内勾选 */
+function FilterMenu({
+  icon,
   label,
   options,
   values,
   onChange,
 }: {
+  icon: React.ReactNode;
   label: string;
-  options: string[];
+  options: { value: string; label: string }[];
   values: string[];
   onChange: (v: string[]) => void;
 }) {
@@ -336,14 +338,19 @@ function MultiSelect({
     const onPointerDown = (e: MouseEvent) => {
       if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
     document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [open]);
 
   const toggle = (value: string) => {
-    onChange(
-      values.includes(value) ? values.filter((v) => v !== value) : [...values, value],
-    );
+    onChange(values.includes(value) ? values.filter((v) => v !== value) : [...values, value]);
   };
 
   return (
@@ -353,65 +360,69 @@ function MultiSelect({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="listbox"
-        className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition ${
-          values.length > 0
+        className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+          values.length > 0 || open
             ? "border-brand-200 bg-brand-50 text-brand-700"
-            : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
+            : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
         }`}
       >
-        <span className={values.length > 0 ? "text-brand-500" : "text-slate-400"}>{label}</span>
-        <span className="max-w-[92px] truncate font-medium">
-          {values.length > 0 ? values.join("、") : "全部"}
+        <span className={values.length > 0 || open ? "text-brand-500" : "text-slate-400"}>
+          {icon}
         </span>
-        <ChevronDown
-          className={`size-3 transition-transform ${open ? "rotate-180" : ""}`}
-        />
+        {label}
+        {values.length > 0 && (
+          <span className="grid h-4 min-w-4 place-items-center rounded-full bg-brand-600 px-1 text-[10px] font-semibold leading-none text-white">
+            {values.length}
+          </span>
+        )}
+        <ChevronDown className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open && (
         <div
           role="listbox"
           aria-multiselectable="true"
-          className="absolute left-0 top-full z-50 mt-1.5 max-h-64 w-52 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10"
+          className="absolute left-0 top-full z-50 mt-2 w-max min-w-40 max-w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10"
         >
-          {options.length === 0 && (
-            <p className="px-2 py-1.5 text-xs text-slate-400">暂无数据</p>
-          )}
-          {options.map((option) => {
-            const checked = values.includes(option);
-            return (
-              <button
-                key={option}
-                type="button"
-                role="option"
-                aria-selected={checked}
-                onClick={() => toggle(option)}
-                className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition ${
-                  checked
-                    ? "bg-brand-50 text-brand-700"
-                    : "text-slate-600 hover:bg-slate-50"
-                }`}
-              >
-                <span
-                  className={`grid size-3.5 shrink-0 place-items-center rounded border transition ${
-                    checked
-                      ? "border-brand-600 bg-brand-600 text-white"
-                      : "border-slate-300 bg-white"
-                  }`}
-                >
-                  {checked && <Check className="size-2.5" strokeWidth={3} />}
-                </span>
-                <span className="truncate">{option}</span>
-              </button>
-            );
-          })}
+          <div className="max-h-64 overflow-y-auto p-1.5">
+            {options.length === 0 ? (
+              <p className="px-2.5 py-2 text-xs text-slate-400">暂无数据</p>
+            ) : (
+              options.map((opt) => {
+                const checked = values.includes(opt.value);
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="option"
+                    aria-selected={checked}
+                    onClick={() => toggle(opt.value)}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                      checked ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span
+                      className={`grid size-4 shrink-0 place-items-center rounded border transition ${
+                        checked
+                          ? "border-brand-600 bg-brand-600 text-white"
+                          : "border-slate-300 bg-white"
+                      }`}
+                    >
+                      {checked && <Check className="size-3" strokeWidth={3} />}
+                    </span>
+                    <span className="min-w-0 truncate">{opt.label}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>
           {values.length > 0 && (
             <button
               type="button"
               onClick={() => onChange([])}
-              className="mt-1 w-full border-t border-slate-100 px-2 py-1.5 text-left text-[11px] text-slate-400 transition hover:text-slate-600"
+              className="w-full border-t border-slate-100 px-3 py-2 text-left text-[11px] text-slate-400 transition hover:bg-slate-50 hover:text-slate-600"
             >
-              清空该项
+              清空
             </button>
           )}
         </div>

@@ -25,6 +25,16 @@ const FALLBACK_GRADIENT: Record<string, string> = {
   剧集: "from-amber-400 to-yellow-600",
 };
 
+/** 统计出现频次并取前 N 项，作为筛选项 */
+function topFilterValues(values: string[], limit = 20): string[] {
+  const counts = new Map<string, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh-CN"))
+    .slice(0, limit)
+    .map(([v]) => v);
+}
+
 // HomePost 字段（来自 list-container 的 import，这里用结构化 duck typing 避免循环依赖）
 type SearchTorrent = {
   id: string;
@@ -34,6 +44,15 @@ type SearchTorrent = {
   tags: string[] | null;
   cover_url: string | null;
   screenshot_urls: string[] | null;
+  /** TMDB 海报（posts 冗余字段，列表缩略图优先使用） */
+  tmdb_poster?: string | null;
+  /** 出品国家/地区（posts 冗余字段，筛选使用） */
+  countries?: string[];
+  /** 是否当前用户发布 */
+  mine?: boolean;
+  /** 当前用户是否正在做种 */
+  seeding?: boolean;
+  torrent_info_hash?: string | null;
   torrent_name: string | null;
   torrent_size: number | null;
   seed_count: number;
@@ -79,7 +98,12 @@ export default async function SearchPage({
   }>;
 }) {
   const { q, scope, category, content, seeded, adult, tags } = await searchParams;
-  const term = q?.trim();
+  // 空格分隔多个关键词，需全部命中（AND）
+  const terms = (q ?? "")
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
 
   const session = await auth();
   const userEmail = session?.user?.email;
@@ -98,7 +122,7 @@ export default async function SearchPage({
 
   // 空查询且无任何筛选 → 直接返回空态，不查库
   const anyFilter =
-    !!term ||
+    terms.length > 0 ||
     !!validScope ||
     !!category ||
     validTags.length > 0 ||
@@ -115,15 +139,30 @@ export default async function SearchPage({
 
   await ensureSchema();
 
+  // 当前用户正在做种的 info_hash（45 分钟内有心跳才算在线），用于「我的做种」筛选
+  const seedingSet = new Set<string>();
+  if (userEmail) {
+    try {
+      const seedingRows = await query<{ info_hash: string }>(
+        `SELECT info_hash FROM public.user_torrent_stats
+          WHERE user_email = $1 AND is_seeding
+            AND last_announce > NOW() - INTERVAL '45 minutes'`,
+        [userEmail],
+      );
+      for (const r of seedingRows) seedingSet.add(r.info_hash);
+    } catch {
+      // 统计表未就绪时忽略
+    }
+  }
+
   // ---------- 种子查询 ----------
   const torrentWhere: string[] = [`p.status = 'published'`, `p.post_type = 'torrent'`];
   const torrentParams: (string | number)[] = [];
 
-  if (term) {
+  for (const term of terms) {
     const like = `%${term.replace(/[!_%]/g, "\\$&")}%`;
-    torrentWhere.push(
-      `(p.title ILIKE $${torrentParams.length + 1} OR p.subtitle ILIKE $${torrentParams.length + 1} OR p.content ILIKE $${torrentParams.length + 1} OR p.torrent_name ILIKE $${torrentParams.length + 1} OR p.category ILIKE $${torrentParams.length + 1})`,
-    );
+    const idx = torrentParams.length + 1;
+    torrentWhere.push(`(p.title ILIKE $${idx} OR p.subtitle ILIKE $${idx})`);
     torrentParams.push(like);
   }
   if (category) {
@@ -155,11 +194,10 @@ export default async function SearchPage({
   const forumWhere: string[] = [`p.status = 'published'`, `p.post_type = 'forum'`];
   const forumParams: (string | number)[] = [];
 
-  if (term) {
+  for (const term of terms) {
     const like = `%${term.replace(/[!_%]/g, "\\$&")}%`;
-    forumWhere.push(
-      `(p.title ILIKE $${forumParams.length + 1} OR p.content ILIKE $${forumParams.length + 1} OR p.category ILIKE $${forumParams.length + 1})`,
-    );
+    const idx = forumParams.length + 1;
+    forumWhere.push(`p.title ILIKE $${idx}`);
     forumParams.push(like);
   }
   if (category) {
@@ -182,9 +220,9 @@ export default async function SearchPage({
 
   const [torrentRows, forumRows] = await Promise.all([
     doTorrent
-      ? query<SearchTorrent>(
+      ? query<SearchTorrent & { tmdb_countries: string[] | null }>(
           `SELECT p.id, p.category, p.title, p.subtitle, p.tags, p.cover_url, p.screenshot_urls,
-              p.torrent_name, p.torrent_size,
+              p.tmdb_poster, p.tmdb_countries, p.torrent_info_hash, p.torrent_name, p.torrent_size,
               p.seed_count, p.leech_count, p.favorite_count, p.download_count,
               p.hot, p.created_at, p.anonymous,
               CASE WHEN p.anonymous THEN NULL ELSE p.author_name END AS author_name,
@@ -195,16 +233,22 @@ export default async function SearchPage({
        LIMIT 30`,
           torrentParams,
         ).then((rows) =>
-          rows.map((r) => ({
-            ...r,
-            anonymous: Boolean(r.anonymous),
-            hot: Boolean(r.hot),
-            torrent_size: r.torrent_size != null ? Number(r.torrent_size) : null,
-            seed_count: Number(r.seed_count ?? 0),
-            leech_count: Number(r.leech_count ?? 0),
-            favorite_count: Number(r.favorite_count ?? 0),
-            download_count: Number(r.download_count ?? 0),
-          })),
+          rows.map((r) => {
+            const { tmdb_countries, torrent_info_hash, ...rest } = r;
+            return {
+              ...rest,
+              countries: Array.isArray(tmdb_countries) ? tmdb_countries : [],
+              mine: userEmail ? r.author_email === userEmail : false,
+              seeding: torrent_info_hash ? seedingSet.has(torrent_info_hash) : false,
+              anonymous: Boolean(r.anonymous),
+              hot: Boolean(r.hot),
+              torrent_size: r.torrent_size != null ? Number(r.torrent_size) : null,
+              seed_count: Number(r.seed_count ?? 0),
+              leech_count: Number(r.leech_count ?? 0),
+              favorite_count: Number(r.favorite_count ?? 0),
+              download_count: Number(r.download_count ?? 0),
+            };
+          }),
         )
       : Promise.resolve([] as SearchTorrent[]),
 
@@ -256,6 +300,12 @@ export default async function SearchPage({
 
   const total = torrentRows.length + forumTopics.length;
 
+  // 筛选项来自当前搜索结果
+  const torrentFilterOptions = {
+    countries: topFilterValues(torrentRows.flatMap((p) => p.countries ?? [])),
+    tags: topFilterValues(torrentRows.flatMap((p) => p.tags ?? [])),
+  };
+
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
       {total === 0 ? (
@@ -267,6 +317,8 @@ export default async function SearchPage({
               posts={torrentRows}
               categoryMeta={CATEGORY_META}
               fallbackGradient={FALLBACK_GRADIENT}
+              filterOptions={torrentFilterOptions}
+              poll={false}
             />
           )}
           {doForum && forumTopics.length > 0 && <ForumList topics={forumTopics} />}

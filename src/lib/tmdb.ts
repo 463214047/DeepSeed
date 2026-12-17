@@ -13,7 +13,7 @@
  */
 
 import { query, ensureSchema } from "@/lib/db";
-import type { TmdbRef } from "@/lib/tmdb-link";
+import { extractTmdbRef, type TmdbRef } from "@/lib/tmdb-link";
 
 export { extractTmdbRef } from "@/lib/tmdb-link";
 export type { TmdbRef } from "@/lib/tmdb-link";
@@ -265,101 +265,32 @@ export function tmdbKey(ref: TmdbRef): string {
   return `${ref.mediaType}:${ref.id}`;
 }
 
-/**
- * 批量读取已缓存的 TMDB 海报（只读缓存，不发网络请求）
- * 返回 Map，key 见 tmdbKey()
- */
-export async function readCachedPosters(refs: TmdbRef[]): Promise<Map<string, string>> {
-  const posters = new Map<string, string>();
-  if (refs.length === 0) return posters;
-
-  const unique = new Map<string, TmdbRef>();
-  for (const ref of refs) unique.set(tmdbKey(ref), ref);
-  const list = [...unique.values()];
-
-  try {
-    await ensureOnce();
-    const params: unknown[] = [];
-    const tuples = list.map((ref, i) => {
-      params.push(ref.mediaType, ref.id);
-      return `($${i * 2 + 1}, $${i * 2 + 2})`;
-    });
-    const rows = await query<{ media_type: string; tmdb_id: string; poster: string | null }>(
-      `SELECT media_type, tmdb_id::text AS tmdb_id, data->>'posterUrl' AS poster
-         FROM public.tmdb_cache
-        WHERE (media_type, tmdb_id) IN (${tuples.join(", ")})`,
-      params,
-    );
-    for (const row of rows) {
-      if (row.poster) posters.set(`${row.media_type}:${row.tmdb_id}`, row.poster);
-    }
-  } catch (err) {
-    console.warn("[TMDB] 批量读海报失败:", err instanceof Error ? err.message : err);
-  }
-  return posters;
-}
-
-export type TmdbFilterMeta = { studios: string[]; countries: string[] };
+/** posts 表冗余的 TMDB 字段 */
+export type TmdbPostFields = {
+  tmdb_media_type: "movie" | "tv" | null;
+  tmdb_id: number | null;
+  tmdb_poster: string | null;
+  tmdb_countries: string[] | null;
+};
 
 /**
- * 批量读取已缓存的制作组 / 出品国家（只读缓存，不发网络请求）
- * 返回 Map，key 见 tmdbKey()
+ * 解析 external_link 中的 TMDB 引用并取海报/国家，用于写入 posts 冗余字段
+ * 优先读本地缓存，缺失时拉取一次并写回缓存；非 TMDB 链接返回全 null
  */
-export async function readCachedMeta(refs: TmdbRef[]): Promise<Map<string, TmdbFilterMeta>> {
-  const meta = new Map<string, TmdbFilterMeta>();
-  if (refs.length === 0) return meta;
-
-  const unique = new Map<string, TmdbRef>();
-  for (const ref of refs) unique.set(tmdbKey(ref), ref);
-  const list = [...unique.values()];
-
-  try {
-    await ensureOnce();
-    const params: unknown[] = [];
-    const tuples = list.map((ref, i) => {
-      params.push(ref.mediaType, ref.id);
-      return `($${i * 2 + 1}, $${i * 2 + 2})`;
-    });
-    const rows = await query<{
-      media_type: string;
-      tmdb_id: string;
-      studios: unknown;
-      countries: unknown;
-    }>(
-      `SELECT media_type, tmdb_id::text AS tmdb_id,
-              data->'studios' AS studios, data->'countries' AS countries
-         FROM public.tmdb_cache
-        WHERE (media_type, tmdb_id) IN (${tuples.join(", ")})`,
-      params,
-    );
-    for (const row of rows) {
-      const studios = Array.isArray(row.studios) ? (row.studios as string[]) : [];
-      const countries = Array.isArray(row.countries) ? (row.countries as string[]) : [];
-      // 旧缓存没有新字段时跳过，交给后台补全
-      if (studios.length === 0 && countries.length === 0) continue;
-      meta.set(`${row.media_type}:${row.tmdb_id}`, { studios, countries });
-    }
-  } catch (err) {
-    console.warn("[TMDB] 批量读制作组/国家失败:", err instanceof Error ? err.message : err);
+export async function resolveTmdbPostFields(
+  externalLink: string | null | undefined,
+): Promise<TmdbPostFields> {
+  const ref = extractTmdbRef(externalLink);
+  if (!ref) {
+    return { tmdb_media_type: null, tmdb_id: null, tmdb_poster: null, tmdb_countries: null };
   }
-  return meta;
+  const info = await fetchTmdbInfo(ref);
+  return {
+    tmdb_media_type: ref.mediaType,
+    tmdb_id: ref.id,
+    tmdb_poster: info?.posterUrl ?? null,
+    tmdb_countries: info?.countries ?? [],
+  };
 }
 
-/** 进行中的后台补全任务，避免同一作品重复拉取 */
-const warming = new Set<string>();
 
-/**
- * 后台补全缺失的制作组/国家缓存（不阻塞页面渲染）
- * 未配置 TMDB_API_KEY 时直接跳过
- */
-export function warmCachedMeta(refs: TmdbRef[]): void {
-  if (!process.env.TMDB_API_KEY || refs.length === 0) return;
-  for (const ref of refs) {
-    const key = tmdbKey(ref);
-    if (warming.has(key)) continue;
-    warming.add(key);
-    void fetchTmdbInfo(ref)
-      .catch(() => undefined)
-      .finally(() => warming.delete(key));
-  }
-}

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useMemo, memo } from "react";
+import { useState, useMemo, memo, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { ArrowUp, ChevronDown, ChevronUp, ChevronsUpDown, Clock, Database } from "lucide-react";
 import type { HomePost } from "@/lib/post-types";
@@ -41,6 +42,74 @@ function timeAgo(iso: string): string {
   const mo = Math.floor(d / 30);
   if (mo < 12) return `${mo}个月前`;
   return `${Math.floor(mo / 12)}年前`;
+}
+
+/** 列表行封面缩略图：TMDB 海报优先，无图时用分类色块占位 */
+function PostThumb({
+  post,
+  meta,
+}: {
+  post: HomePost;
+  meta?: { label: string; tagBg: string; tagText: string };
+}) {
+  const src = post.tmdb_poster ?? post.cover_url ?? post.screenshot_urls?.[0] ?? null;
+  const [preview, setPreview] = useState<{ top: number; left: number; flip: boolean } | null>(
+    null,
+  );
+
+  const openPreview = (e: MouseEvent<HTMLDivElement>) => {
+    if (!src) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const flip = rect.right + 332 > window.innerWidth;
+    setPreview({
+      top: Math.max(12, Math.min(rect.top - 48, window.innerHeight - 320)),
+      left: flip ? rect.left - 12 : rect.right + 12,
+      flip,
+    });
+  };
+
+  return (
+    <div
+      className="relative h-14 w-10 shrink-0 overflow-hidden rounded-md bg-slate-100"
+      onMouseEnter={openPreview}
+      onMouseLeave={() => setPreview(null)}
+    >
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" loading="lazy" className="size-full object-cover" />
+      ) : (
+        <span
+          className={`grid size-full place-items-center text-xs font-semibold ${
+            meta ? `${meta.tagBg} ${meta.tagText}` : "bg-slate-200 text-slate-500"
+          }`}
+        >
+          {meta?.label.slice(0, 1) ?? "资"}
+        </span>
+      )}
+
+      {/* 悬停大图预览：用 portal 挂到 body，避免被表格容器裁剪 */}
+      {preview &&
+        src &&
+        createPortal(
+          <div
+            className="pointer-events-none fixed z-[60]"
+            style={{
+              top: preview.top,
+              left: preview.left,
+              transform: preview.flip ? "translateX(-100%)" : undefined,
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={src}
+              alt=""
+              className="max-h-[70vh] w-auto max-w-[320px] rounded-xl bg-white object-contain shadow-2xl ring-1 ring-black/10"
+            />
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
 }
 
 function PostsTable({ posts, categoryMeta, embedded = false }: Props) {
@@ -156,8 +225,10 @@ function PostsTable({ posts, categoryMeta, embedded = false }: Props) {
             const tags = post.tags ?? [];
             return (
               <tr key={post.id} className="group transition hover:bg-slate-50/80">
-                <td className="px-4 py-3">
-                  <Link href={`/posts/${post.id}`} className="block min-w-0">
+                <td className="px-4 py-2.5">
+                  <Link href={`/posts/${post.id}`} className="flex min-w-0 items-center gap-3">
+                    <PostThumb post={post} meta={meta} />
+                    <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 min-w-0">
                       <span
                         data-no-translate
@@ -216,6 +287,7 @@ function PostsTable({ posts, categoryMeta, embedded = false }: Props) {
                         })()}
                       </span>
                       <span>{timeAgo(post.created_at)}</span>
+                    </div>
                     </div>
                   </Link>
                 </td>
